@@ -75,6 +75,10 @@ func (a *App) forEachItem(id string, fn func(*plex.Item)) {
 			if v != nil {
 				each(v.items)
 			}
+		case *playlistBrowser:
+			if v != nil && v.list != nil {
+				each(v.items)
+			}
 		case *Drawer:
 			if v != nil {
 				each(v.items)

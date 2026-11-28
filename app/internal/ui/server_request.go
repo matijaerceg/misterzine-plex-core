@@ -15,18 +15,23 @@ type serverResult struct {
 	err   error
 }
 type serverRequest struct {
-	app    *App
-	fetch  func(context.Context) (func(), error)
-	cancel context.CancelFunc
-	result chan serverResult
-	failed bool
-	choice int
+	app     *App
+	fetch   func(context.Context) (func(), error)
+	timeout time.Duration // overall deadline; zero leaves each HTTP request's timeout in force
+	cancel  context.CancelFunc
+	result  chan serverResult
+	failed  bool
+	choice  int
 }
 
 // Workers fetch private results only. The UI applies them only while this
 // request remains on top; Back cancels immediately and discards late answers.
 func (a *App) requestServer(fetch func(context.Context) (func(), error)) {
-	s := &serverRequest{app: a, fetch: fetch}
+	a.requestServerWithTimeout(serverRequestTimeout, fetch)
+}
+
+func (a *App) requestServerWithTimeout(timeout time.Duration, fetch func(context.Context) (func(), error)) {
+	s := &serverRequest{app: a, fetch: fetch, timeout: timeout}
 	a.Push(s)
 	s.start()
 }
@@ -34,7 +39,13 @@ func (s *serverRequest) start() {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), serverRequestTimeout)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if s.timeout > 0 {
+		ctx, cancel = context.WithTimeout(context.Background(), s.timeout)
+	} else {
+		ctx, cancel = context.WithCancel(context.Background())
+	}
 	s.cancel, s.failed, s.choice = cancel, false, 0
 	result := make(chan serverResult, 1)
 	s.result = result

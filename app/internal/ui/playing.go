@@ -37,7 +37,8 @@ type Playing struct {
 	app                    *App
 	item                   *plex.Item
 	metadata               chan *plex.Item // fetched off-thread, applied by Tick on the UI thread
-	queue                  []*plex.Item    // the episodes around it, for Prev and Next
+	queue                  []*plex.Item    // the titles around it, for Prev and Next
+	playlist               bool            // playing a saved playlist
 	idx                    int
 	send                   func(string)
 	direct                 func() bool // whether the stream is the file as stored (Session.Direct); nil is a transcode
@@ -1621,18 +1622,20 @@ func (p *Playing) composeSkip() {
 
 }
 
-// composeEpisode paints the shoulder hold's pill: "Next episode" with a
-// chevron on (d > 0), or "Previous episode", and a line along the bottom
-// fill pixels long that reaches the far edge as the hold completes.
+// composeEpisode paints the shoulder hold's direction and progress.
 func (p *Playing) composeEpisode(d, fill int) {
 	c := &gfx.Canvas{W: 240, H: 40, Pix: p.canvas.Pix[:240*40*4]}
 	for i := range p.alpha[:240*40] {
 		p.alpha[i] = OsdAlpha
 	}
 	p.alphaDone = false
-	label := "Next episode"
+	direction := "Next"
 	if d < 0 {
-		label = "Previous episode"
+		direction = "Previous"
+	}
+	label := direction + " episode"
+	if p.playlist {
+		label = direction + " title"
 	}
 	if p.app.vcr() {
 		c.Fill(0, 0, c.W, c.H, vcrBlue)

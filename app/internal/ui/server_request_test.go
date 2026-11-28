@@ -142,6 +142,64 @@ func TestOpenItemCancelsStalledHTTP(t *testing.T) {
 	}
 }
 
+func TestServerRequestOverallDeadline(t *testing.T) {
+	a, _ := outageTestApp()
+	fetch := func(ctx context.Context) (func(), error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) > serverRequestTimeout {
+			t.Error("ordinary requests should retain the overall timeout")
+		}
+		return nil, nil
+	}
+	a.requestServer(fetch)
+	settleServerRequest(t, a)
+
+	a.requestServerWithTimeout(0, func(ctx context.Context) (func(), error) {
+		if _, ok := ctx.Deadline(); ok || ctx.Done() == nil {
+			t.Error("a paged request should be cancellable across pages without a shared deadline")
+		}
+		return nil, nil
+	})
+	settleServerRequest(t, a)
+}
+
+func TestBackCancelsLaterPlaylistPage(t *testing.T) {
+	second, cancelled := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("X-Plex-Container-Start") == "0" {
+			io.WriteString(w, `<MediaContainer size="1" totalSize="2"><Playlist type="playlist" playlistType="video" ratingKey="first"/></MediaContainer>`)
+			return
+		}
+		close(second)
+		<-r.Context().Done()
+		close(cancelled)
+	}))
+	defer srv.Close()
+	a, root := outageTestApp()
+	a.Plex = plex.New(srv.URL, "", "", "test-device")
+	a.OpenPlaylists()
+	defer func() {
+		if s, ok := a.top().(*serverRequest); ok {
+			s.left()
+		}
+	}()
+	select {
+	case <-second:
+	case <-time.After(time.Second):
+		t.Fatal("listing did not fetch its second page")
+	}
+	a.key(input.Event{Key: input.Back}, time.Now())
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("Back did not cancel the in-flight playlist page")
+	}
+	a.runLater()
+	if a.top() != root {
+		t.Fatal("cancelling a page opened a partial playlist listing")
+	}
+}
+
 func TestMenuDoesNotFetchMissingLibraries(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); http.Error(w, "offline", 503) }))

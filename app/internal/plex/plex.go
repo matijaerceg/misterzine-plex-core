@@ -106,26 +106,32 @@ func (c *Client) fetch(cl *http.Client, path string, q url.Values) ([]byte, erro
 }
 
 func (c *Client) fetchContext(ctx context.Context, cl *http.Client, path string, q url.Values) ([]byte, error) {
+	data, _, err := c.fetchWithHeaders(ctx, cl, path, q)
+	return data, err
+}
+
+func (c *Client) fetchWithHeaders(ctx context.Context, cl *http.Client, path string, q url.Values) ([]byte, http.Header, error) {
 	r, err := c.req(path, q)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	resp, err := cl.Do(r.WithContext(ctx))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, c.failed(path, resp.StatusCode)
+		return nil, nil, c.failed(path, resp.StatusCode)
 	}
-	return io.ReadAll(resp.Body)
+	data, err := io.ReadAll(resp.Body)
+	return data, resp.Header, err
 }
 
-// Item is a Video or Directory as the app sees it.
+// Item is a video, directory or playlist as the app sees it.
 type Item struct {
 	RatingKey      string
 	Key            string // children path for directories
-	Type           string // movie, show, season, episode, collection
+	Type           string // movie, show, season, episode, collection, playlist
 	Subtype        string // what a collection holds: movie or show
 	Title          string
 	SortTitle      string
@@ -141,7 +147,7 @@ type Item struct {
 	GrandKey       string  // the show's rating key for episodes
 	ParentKey      string  // the season's rating key for episodes, the show's for seasons
 	Children       int     // seasons of a show
-	Leaves         int     // episodes of a show or season
+	Leaves         int     // episodes of a show or season, or items in a playlist
 	Viewed         int     // of which watched
 	Still          string  // an episode's own picture (Thumb is the show's poster)
 	Logo           string  // clear logo, when the metadata was fetched in full
@@ -295,6 +301,8 @@ type xmlItem struct {
 	Key              string `xml:"key,attr"`
 	Type             string `xml:"type,attr"`
 	Subtype          string `xml:"subtype,attr"`
+	PlaylistType     string `xml:"playlistType,attr"`
+	Composite        string `xml:"composite,attr"`
 	Title            string `xml:"title,attr"`
 	SortTitle        string `xml:"titleSort,attr"`
 	Year             int    `xml:"year,attr"`
@@ -473,10 +481,11 @@ func (x *xmlItem) item() *Item {
 }
 
 type xmlContainer struct {
-	Size  int       `xml:"size,attr"`
-	Total int       `xml:"totalSize,attr"`
-	Items []xmlItem `xml:",any"`
-	Hubs  []struct {
+	Size   int       `xml:"size,attr"`
+	Total  int       `xml:"totalSize,attr"`
+	Offset *int      `xml:"offset,attr"`
+	Items  []xmlItem `xml:",any"`
+	Hubs   []struct {
 		Title string    `xml:"title,attr"`
 		Key   string    `xml:"key,attr"`
 		Ident string    `xml:"hubIdentifier,attr"`
@@ -560,15 +569,26 @@ func (c *Client) ShowAspect(ratingKey string) (float64, error) {
 // in the server's order, a page at a time. Tags such as cast and crew are
 // left out: a long show's listing is large enough without them.
 func (c *Client) ShowEpisodes(ratingKey string) ([]*Item, error) {
-	const page, pages = 500, 100 // a server that never ends its listing is refused
 	path := "/library/metadata/" + ratingKey + "/allLeaves"
-	q := url.Values{}
+	return c.orderedItems(context.Background(), path, url.Values{}, func(x *xmlItem) *Item {
+		if x.XMLName.Local == "Video" {
+			return x.item()
+		}
+		return nil
+	})
+}
+
+// orderedItems reads the whole listing or returns an error. The server's
+// paging offsets count its rows, including any that choose skips.
+func (c *Client) orderedItems(ctx context.Context, path string, q url.Values, choose func(*xmlItem) *Item) ([]*Item, error) {
+	const page, pages = 500, 100 // a server that never ends its listing is refused
 	q.Set("excludeElements", "Genre,Director,Writer,Role,Country,Producer,Guid,Collection,Label,Field")
 	q.Set("X-Plex-Container-Size", strconv.Itoa(page))
 	var out []*Item
+	start, total := 0, 0
 	for range pages {
-		q.Set("X-Plex-Container-Start", strconv.Itoa(len(out)))
-		data, err := c.Get(path, q)
+		q.Set("X-Plex-Container-Start", strconv.Itoa(start))
+		data, headers, err := c.fetchWithHeaders(ctx, c.http, path, q)
 		if err != nil {
 			return nil, err
 		}
@@ -576,19 +596,45 @@ func (c *Client) ShowEpisodes(ratingKey string) ([]*Item, error) {
 		if err := xml.Unmarshal(data, &mc); err != nil {
 			return nil, err
 		}
-		n := 0
-		for i := range mc.Items {
-			if x := &mc.Items[i]; x.XMLName.Local == "Video" {
-				out = append(out, x.item())
-				n++
+		if mc.Offset != nil && *mc.Offset != start {
+			return nil, fmt.Errorf("%s: requested offset %d, received %d", path, start, *mc.Offset)
+		}
+		// PMS can report the paging bounds in HTTP headers without including
+		// them in the XML. A repeated rating key is a valid playlist entry.
+		if v := headers.Get("X-Plex-Container-Start"); v != "" {
+			offset, err := strconv.Atoi(v)
+			if err != nil || offset != start {
+				return nil, fmt.Errorf("%s: requested offset %d, received offset header %q", path, start, v)
 			}
 		}
-		// a short page is the last; so is the one that reaches the total
-		if n < page || mc.Total > 0 && len(out) >= mc.Total {
+		if mc.Total > 0 {
+			total = mc.Total
+		} else if v := headers.Get("X-Plex-Container-Total-Size"); v != "" {
+			total, err = strconv.Atoi(v)
+			if err != nil || total < 0 {
+				return nil, fmt.Errorf("%s: invalid total size header %q", path, v)
+			}
+		}
+		for i := range mc.Items {
+			if it := choose(&mc.Items[i]); it != nil {
+				out = append(out, it)
+			}
+		}
+		n := mc.Size
+		if n == 0 {
+			n = len(mc.Items)
+		}
+		start += n
+		// Some endpoints return everything in one response. With a total,
+		// servers may instead cap each page below the amount requested.
+		if total == 0 && n != page || total > 0 && start >= total {
 			return out, nil
 		}
+		if n == 0 {
+			return nil, fmt.Errorf("%s: listing ended before item %d", path, total)
+		}
 	}
-	return nil, fmt.Errorf("%s: more than %d episodes", path, page*pages)
+	return nil, fmt.Errorf("%s: listing exceeded %d pages", path, pages)
 }
 
 // FirstEpisodeAspects is the picture aspect of every show in a TV library

@@ -11,8 +11,7 @@ import (
 )
 
 // Drawer is the menu: a panel that slides in down the left over the home
-// screen, which shows dimmed behind it. Home, the libraries, Options, Exit,
-// Patreon.
+// screen, which shows dimmed behind it.
 type Drawer struct {
 	app       *App
 	under     Screen

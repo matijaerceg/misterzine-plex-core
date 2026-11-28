@@ -513,7 +513,7 @@ func (s *Season) do(a string) {
 	case a == chaptersLabel:
 		queue, idx := s.eps, s.cur
 		s.app.browseChapters(it, func(offset int) {
-			s.app.playSettled(it, offset, queue, idx, played, false, "chapter selection")
+			s.app.playSettled(it, offset, queue, idx, played, queueMode{}, "chapter selection")
 		})
 		return
 	case strings.HasPrefix(a, "Audio"):
