@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"time"
 
 	"plexcrt/internal/gfx"
@@ -8,19 +9,53 @@ import (
 	"plexcrt/internal/plex"
 )
 
-const queueAction = "Queue..."
+const (
+	queueAction     = "Queue..."
+	addToQueue      = "Add to queue"
+	viewQueueAction = "View queue"
+)
 
-func (a *App) chooseEnqueue(it *plex.Item) {
+// A single ordinary film has a resume point on its own page. Surface a
+// queue when the viewer chose one or there are other titles to navigate.
+func (q *watchQueue) hasLineup() bool {
+	return len(q.items) > 1 || q.deliberate()
+}
+
+func (a *App) queueActions(actions []string) []string {
+	if a.sessionQueue().hasLineup() {
+		return append(actions, queueAction, viewQueueAction)
+	}
+	return append(actions, addToQueue)
+}
+
+// After adding, one OK opens the lineup. After clearing, the same place
+// on the detail page lets the viewer add their first title again.
+func queueFocus(actions []string) int {
+	if i := slices.Index(actions, viewQueueAction); i >= 0 {
+		return i
+	}
+	return max(0, slices.Index(actions, addToQueue))
+}
+
+func (a *App) chooseEnqueue(it *plex.Item, added func()) {
 	if a.Plex == nil || it == nil || !it.Playable() {
 		return
 	}
-	a.Push(NewChooser(a, a.top(), "Queue", []string{"Play next", "Add to queue"}, -1, func(i int) {
-		a.enqueueItem(it, i == 0)
+	add := func(next bool) {
+		a.enqueueItem(it, next)
 		a.Notice = "Added to queue"
-		if i == 0 {
+		if next {
 			a.Notice = "Queued to play next"
 		}
 		a.NoticeAt = time.Now()
+		added()
+	}
+	if !a.sessionQueue().hasLineup() {
+		add(false)
+		return
+	}
+	a.Push(NewChooser(a, a.top(), "Queue", []string{addToQueue, "Play next"}, -1, func(i int) {
+		add(i == 1)
 	}))
 }
 
@@ -29,11 +64,30 @@ type queueBrowser struct {
 	cur         int
 	lastIndex   int
 	lastReports <-chan struct{} // each played session owns a distinct reports channel
+	onClose     func()
 }
 
 func (a *App) openQueue() {
-	start := a.sessionQueue().index
-	a.Push(&queueBrowser{app: a, cur: start, lastIndex: start, lastReports: a.playReports})
+	a.openQueueFrom(nil)
+}
+
+func (a *App) openQueueFrom(onClose func()) {
+	q := a.sessionQueue()
+	cur := q.index
+	if showStartQueue(q) {
+		cur = -1 // Start queue above the first editable title
+	}
+	a.Push(&queueBrowser{app: a, cur: cur, lastIndex: q.index, lastReports: a.playReports, onClose: onClose})
+}
+
+func (s *queueBrowser) left() {
+	if s.onClose != nil {
+		s.onClose()
+	}
+}
+
+func showStartQueue(q *watchQueue) bool {
+	return len(q.items) > 0 && q.index == 0 && !q.started
 }
 
 func (s *queueBrowser) syncCursor(q *watchQueue) {
@@ -44,7 +98,7 @@ func (s *queueBrowser) syncCursor(q *watchQueue) {
 		s.lastIndex = q.index
 		s.lastReports = s.app.playReports
 	}
-	s.cur = max(0, min(s.cur, len(q.items))) // Clear queue follows the last item
+	s.cur = max(-btoi(showStartQueue(q)), min(s.cur, len(q.items))) // Clear queue follows the last item
 }
 
 func (s *queueBrowser) Key(ev input.Event, now time.Time) {
@@ -53,8 +107,13 @@ func (s *queueBrowser) Key(ev input.Event, now time.Time) {
 	if ev.Release || len(q.items) == 0 {
 		return
 	}
-	s.cur = browseListCursor(s.cur, len(q.items)+1, ev.Key)
+	head := btoi(showStartQueue(q))
+	s.cur = browseListCursor(s.cur+head, head+len(q.items)+1, ev.Key) - head
 	if ev.Key != input.Enter || ev.Repeat {
+		return
+	}
+	if s.cur == -1 {
+		s.app.playSessionQueue(q.index)
 		return
 	}
 	if s.cur == len(q.items) {
@@ -74,8 +133,10 @@ func (s *queueBrowser) Key(ev input.Event, now time.Time) {
 		return
 	}
 	play := "Play from here"
-	if at == q.index {
+	if at == q.index && !showStartQueue(q) {
 		play = "Start queue"
+	} else if stop := q.stopAt(at); stop != nil && stop.offset > 0 {
+		play = "Resume at " + clock(stop.offset)
 	}
 	actions := []string{play}
 	if at > firstPending {
@@ -113,25 +174,38 @@ func (s *queueBrowser) Draw(c *gfx.Canvas, now time.Time) bool {
 	a.text(c, MenuX, SafeY, f.Title, gfx.White, "Queue")
 	if len(q.items) == 0 {
 		a.text(c, MenuX, playlistListY, f.Body, gfx.GreyHi, "Your queue is empty.")
+		a.text(c, MenuX, playlistListY+MenuRowH, f.Small, gfx.GreyLo, "Choose Add to queue on a movie or episode.")
 		return false
 	}
-	total := len(q.items) + 1
-	first := centredFirst(s.cur, playlistRows, total)
-	for row := first; row < min(total, first+playlistRows); row++ {
-		y := playlistListY + (row-first)*MenuRowH
+	head := btoi(showStartQueue(q))
+	total := head + len(q.items) + 1
+	first := centredFirst(s.cur+head, playlistRows, total)
+	for i := first; i < min(total, first+playlistRows); i++ {
+		y := playlistListY + (i-first)*MenuRowH
+		row := i - head
 		col, label, width := gfx.GreyHi, "Clear queue", MenuWidth
 		if row == len(q.items) {
 			c.Fill(MenuX, y-6, MenuWidth, 2, gfx.Bar)
+		} else if row < 0 {
+			label = "Start queue"
 		} else {
+			if head == 1 && row == 0 && first == 0 {
+				c.Fill(MenuX, y-6, MenuWidth, 2, gfx.Bar)
+			}
 			label = numberedQueueItem(row, q.items[row])
 			if row < q.index {
 				col = gfx.GreyLo
 			}
-			if row == q.index {
-				state := "Start here"
-				if q.started {
-					state = "Resume here"
+			state := ""
+			if stop := q.stopAt(row); stop != nil && stop.offset > 0 {
+				state = "Resume " + clock(stop.offset)
+			} else if row == q.index {
+				state = "Start here"
+				if head == 1 {
+					state = "First up"
 				}
+			}
+			if state != "" {
 				w := f.SmallBold.Width(state)
 				a.text(c, MenuRight-w, y+2, f.SmallBold, gfx.Amber, state)
 				width -= w + 16
@@ -144,11 +218,11 @@ func (s *queueBrowser) Draw(c *gfx.Canvas, now time.Time) bool {
 		a.text(c, MenuX, y, f.Body, col, f.Body.Fit(label, width))
 	}
 	menuScrollbar(c, playlistListY, playlistRows*MenuRowH, first, playlistRows, total)
-	if s.cur < len(q.items) {
+	if s.cur >= 0 && s.cur < len(q.items) {
 		hint := "OK for actions"
 		if s.cur < q.firstEditable() {
 			hint = "OK to play from here"
-			if s.cur == q.index {
+			if s.cur == q.index && q.offset > 0 {
 				hint = "OK to resume queue"
 			}
 		}

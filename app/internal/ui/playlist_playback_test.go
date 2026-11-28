@@ -5,7 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"plexcrt/internal/beta"
+	"plexcrt/internal/gfx"
 	"plexcrt/internal/input"
 	"plexcrt/internal/plex"
 )
@@ -80,15 +83,226 @@ func TestQueueVersionChoiceKeepsCurrentLineupUntilConfirmed(t *testing.T) {
 	r.a.enqueueItem(ep, false)
 	q := r.a.sessionQueue()
 	r.a.PlayAt(film, 0)
+	pickQueueAction(t, r.a, "Play now and keep queue")
 	r.chooser(t)
-	r.a.Pop()
+	r.a.key(input.Event{Key: input.Back}, time.Now())
 	if len(q.items) != 1 || q.items[0] != ep || q.started {
 		t.Fatal("cancelling the new film replaced the queued episode")
 	}
 	r.a.PlayAt(film, 0)
+	pickQueueAction(t, r.a, "Replace queue")
+	r.chooser(t)
 	r.pick(t, 1)
 	if len(q.items) != 1 || q.items[0] != film || !q.started || q.offset != 400 {
 		t.Fatal("starting the new film did not replace the lineup and remember its stop")
+	}
+}
+
+func TestMovieDetailPlayResumeAndFromStartKeepQueuedFilms(t *testing.T) {
+	r := newVersionRig(t, 950)
+	a := r.a
+	a.T = gfx.NewTextCache(0, nil)
+	press := func(k input.Key) { a.key(input.Event{Key: k}, time.Now()) }
+	for _, key := range []string{"film", "film2", "film"} {
+		p := NewPreplay(a, r.item(t, key))
+		a.Push(p)
+		at := slices.IndexFunc(p.actions, func(label string) bool { return label == queueAction || label == addToQueue })
+		if at < 0 {
+			t.Fatalf("missing queue action for %s: %v", key, p.actions)
+		}
+		for i := p.cur; i < at; i++ {
+			press(input.Down)
+		}
+		press(input.Enter)
+		if _, ok := a.top().(*Chooser); ok {
+			pickQueueAction(t, a, addToQueue)
+		}
+		press(input.Back)
+	}
+	// Reopening from a library supplies a different Item for the same film.
+	p := NewPreplay(a, r.item(t, "film"))
+	a.Push(p)
+	press(input.Enter)
+	if r.chooser(t).title != "Play which version?" {
+		t.Fatal("Play on the head of the queue asked to replace it")
+	}
+	r.pick(t, 2)
+	q := a.sessionQueue()
+	if len(q.items) != 3 || q.index != 0 || q.items[1].RatingKey != "film2" || q.items[2].RatingKey != "film" {
+		t.Fatalf("Play lost the original order or the later repeat: %+v", q)
+	}
+	if p.item.ViewOffset != 0 || p.actions[0] != "Resume from 15:50" {
+		t.Fatalf("detail should show this occurrence's stop even after Plex marked it watched: %v", p.actions)
+	}
+	press(input.Enter)
+	if !strings.Contains(r.logs.String(), "play Title film (film) at 950") || !sameParts(r.playedParts(), "pfilm-13", "pfilm-13") {
+		t.Fatal("detail Resume lost the stopped occurrence's position or edition")
+	}
+	press(input.Down)
+	press(input.Enter)
+	if r.chooser(t).title != "Play which version?" {
+		t.Fatal("From start did not let the viewer choose an edition")
+	}
+	r.pick(t, 1)
+	if !sameParts(r.playedParts(), "pfilm-13", "pfilm-13", "pfilm-12") ||
+		strings.Count(r.logs.String(), "play Title film (film) at 0") != 2 || len(q.items) != 3 {
+		t.Fatalf("From start lost the queue or used the old timestamp:\n%s", r.logs.String())
+	}
+}
+
+func TestDifferentMovieCanPlayBeforeExplicitQueue(t *testing.T) {
+	r := newVersionRig(t, 1000)
+	a := r.a
+	a.Cfg.NoAutoplay = true
+	a.T = gfx.NewTextCache(0, nil)
+	ep, film := r.item(t, "ep1"), r.item(t, "film")
+	a.enqueueItem(ep, false)
+	a.enqueueItem(ep, false)
+	q := a.sessionQueue()
+	press := func(k input.Key) { a.key(input.Event{Key: k}, time.Now()) }
+	a.Push(NewPreplay(a, film))
+	press(input.Enter)
+	if ch := r.chooser(t); ch.items[ch.cur] != "Play now and keep queue" {
+		t.Fatal("playing a different film did not default to keeping the queue")
+	}
+	press(input.Back)
+	press(input.Enter)
+	a.Player.Access = func() error { return beta.ErrLocked }
+	press(input.Enter)
+	if _, ok := a.top().(*BetaAccess); !ok {
+		t.Fatal("did not reach the playback access check")
+	}
+	press(input.Back)
+	if !slices.Equal(q.items, []*plex.Item{ep, ep}) || q.started || len(r.playedParts()) > 0 {
+		t.Fatal("cancelling the queue choice or playback gate modified the queue")
+	}
+	a.Player.Access = nil
+	press(input.Enter)
+	press(input.Enter)
+	if ch := r.chooser(t); ch.title != "Play which version?" {
+		t.Fatalf("unexpected edition chooser %q", ch.title)
+	}
+	press(input.Enter)
+	if !sameParts(r.playedParts(), "pfilm-12", "pep1-12", "pep1-12") || len(q.items) != 0 {
+		t.Fatalf("Play now did not return to each queued occurrence: %v", r.playedParts())
+	}
+}
+
+func TestSeasonDetailKeepsSavedPlaylistAndItsResumePoint(t *testing.T) {
+	r := newVersionRig(t, 950)
+	a := r.a
+	ep, film := r.item(t, "ep1"), r.item(t, "film")
+	a.playSavedPlaylist("saved", []*plex.Item{ep, film, ep, film}, 2, false)
+	r.pick(t, 2)
+	s := &Season{app: a, eps: []*plex.Item{r.item(t, "ep1"), r.item(t, "ep2")}, seasons: []*plex.Item{{RatingKey: "season"}}}
+	s.rebuild()
+	a.Push(s)
+	if s.actions[0] != "Resume 15:50" {
+		t.Fatalf("stale Plex metadata hid the stopped occurrence: %v", s.actions)
+	}
+	a.key(input.Event{Key: input.Enter}, time.Now())
+	q := a.sessionQueue()
+	if len(q.items) != 4 || q.index != 2 || q.origin.playlistKey != "saved" || q.items[3] != film ||
+		!sameParts(r.playedParts(), "pep1-13", "pep1-13") || !strings.Contains(r.logs.String(), "play Title ep1 (ep1) at 950") {
+		t.Fatalf("playing the episode from its season lost the saved lineup or its occurrence: %v", r.playedParts())
+	}
+}
+
+func TestPlayNowInStoppedPlaylistPreservesUpcomingOccurrences(t *testing.T) {
+	r := newVersionRig(t, 300)
+	a := r.a
+	a.T = gfx.NewTextCache(0, nil)
+	ep, later := r.item(t, "ep1"), r.item(t, "film")
+	a.playSavedPlaylist("saved", []*plex.Item{ep, later, later}, 0, false)
+	r.pick(t, 2)
+	// The movie's detail has a fresh Item. Promote the first of its two
+	// saved occurrences, leaving the second where the viewer put it.
+	now := r.item(t, "film")
+	playNow := func(it *plex.Item, version int) {
+		a.Push(NewPreplay(a, it))
+		a.key(input.Event{Key: input.Enter}, time.Now())
+		pickQueueAction(t, a, "Play now and keep queue")
+		r.pick(t, version)
+	}
+	r.stopAt(600)
+	playNow(now, 2)
+	q := a.sessionQueue()
+	if !slices.Equal(q.items, []*plex.Item{now, ep, later}) || q.index != 0 || !q.manuallyAdded(0) ||
+		q.origin.playlistKey != "saved" || !sameParts(r.playedParts(), "pep1-13", "pfilm-13") {
+		t.Fatal("Play now did not move just the first matching occurrence ahead of the interrupted episode")
+	}
+	third := r.item(t, "film2")
+	r.stopAt(800)
+	playNow(third, 1)
+	if !slices.Equal(q.items, []*plex.Item{third, now, ep, later}) || q.index != 0 {
+		t.Fatal("a second interruption lost the return order")
+	}
+	for _, it := range []*plex.Item{now, ep} {
+		a.useVersion(it, it.RatingKey+"-12")
+		a.noteVersion(it, it.VersionID)
+		it.ViewOffset = 0
+	}
+	r.stopAt(1000)
+	a.playSessionQueue(q.index)
+	if !sameParts(r.playedParts(), "pep1-13", "pfilm-13", "pfilm2-12", "pfilm2-12", "pfilm-13", "pep1-13", "pfilm-12") || len(q.items) != 0 {
+		t.Fatalf("nested interruptions lost an edition or replayed a promoted title: %v", r.playedParts())
+	}
+	for _, start := range []string{"Title film2 (film2) at 800", "Title film (film) at 600", "Title ep1 (ep1) at 300"} {
+		if !strings.Contains(r.logs.String(), "play "+start) {
+			t.Fatalf("missing resumed occurrence %q:\n%s", start, r.logs.String())
+		}
+	}
+}
+
+func TestReplacingSavedPlaylistNeedsConfirmedPlayback(t *testing.T) {
+	r := newVersionRig(t, 300)
+	a := r.a
+	ep, film := r.item(t, "ep1"), r.item(t, "film")
+	a.playSavedPlaylist("first", []*plex.Item{ep, film}, 0, false)
+	r.pick(t, 1)
+	try := func() { a.playSavedPlaylist("second", []*plex.Item{film, ep}, 0, false) }
+	try()
+	pickQueueAction(t, a, "Keep current queue")
+	try()
+	pickQueueAction(t, a, "Replace queue and play")
+	a.key(input.Event{Key: input.Back}, time.Now())
+	q := a.sessionQueue()
+	if q.origin.playlistKey != "first" || q.items[0] != ep || !sameParts(r.playedParts(), "pep1-12") {
+		t.Fatal("cancelled replacement modified the saved lineup")
+	}
+	try()
+	pickQueueAction(t, a, "Replace queue and play")
+	r.pick(t, 1)
+	if q.origin.playlistKey != "second" || !slices.Equal(q.items, []*plex.Item{film, ep}) {
+		t.Fatal("confirmed replacement did not start the new playlist")
+	}
+}
+
+func TestPromotedSeasonEpisodeReturnsBeforeAutomaticTail(t *testing.T) {
+	r := newVersionRig(t, 1000)
+	a := r.a
+	a.Cfg.NoAutoplay = true
+	first, second, film := r.item(t, "ep1"), r.item(t, "ep2"), r.item(t, "film")
+	q := a.sessionQueue()
+	q.reset([]*plex.Item{first, second, second}, 0, queueMode{})
+	q.offset, q.versionID = 450, "ep1-13"
+	a.enqueueItem(film, false)
+	try := func() {
+		a.PlayQueue(second, 0, []*plex.Item{first, second}, 1, nil)
+		pickQueueAction(t, a, "Play now and keep queue")
+	}
+	try()
+	a.key(input.Event{Key: input.Back}, time.Now())
+	if !slices.Equal(q.items, []*plex.Item{first, film, second, second}) || !q.started || q.offset != 450 {
+		t.Fatal("cancelling the edition picker disrupted the original interrupted episode")
+	}
+	try()
+	r.pick(t, 1)
+	if !sameParts(r.playedParts(), "pep2-12", "pep1-13", "pfilm-12") || !strings.Contains(r.logs.String(), "play Title ep1 (ep1) at 450") {
+		t.Fatalf("promoted episode did not return to the interrupted episode and the explicit pick: %v", r.playedParts())
+	}
+	if !slices.Equal(q.items, []*plex.Item{second, first, film, second}) || q.index != 3 || q.started {
+		t.Fatal("the remaining automatic episode did not honor disabled autoplay")
 	}
 }
 

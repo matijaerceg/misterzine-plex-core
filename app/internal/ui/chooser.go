@@ -91,8 +91,10 @@ func (ch *Chooser) Key(ev input.Event, now time.Time) {
 			ch.app.Pop()
 		}
 	case input.Enter:
-		ch.app.Pop()
-		ch.pick(ch.cur)
+		if !ev.Repeat {
+			ch.app.Pop()
+			ch.pick(ch.cur)
+		}
 	}
 }
 

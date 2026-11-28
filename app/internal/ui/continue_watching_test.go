@@ -192,7 +192,7 @@ func TestSeasonRemovesEpisodeFromContinueWatching(t *testing.T) {
 	s.rebuild()
 	s.cw.refetch(a)
 	settle(t, &s.cw)
-	s.act = 2 // Mark watched
+	s.act = slices.Index(s.actions, "Mark watched")
 	s.pollRefresh(time.Now())
 	if s.actions[len(s.actions)-1] != RemoveContinue || s.actions[s.act] != "Mark watched" {
 		t.Fatalf("after the answer: actions %q, cursor on %q", s.actions, s.actions[s.act])
@@ -435,5 +435,8 @@ func TestPreplaySixActionsFit(t *testing.T) {
 	}
 	if w := f.Body.Width(RemoveContinue); PreTextX+w > SafeX+SafeW {
 		t.Fatalf("%q is %d px wide, past the safe area", RemoveContinue, w)
+	}
+	if pitch := actionPitch(f.Body, top, 10); pitch < f.Body.Height()+2 {
+		t.Fatalf("crowded movie actions overlap at a pitch of %d", pitch)
 	}
 }

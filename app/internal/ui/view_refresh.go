@@ -91,6 +91,9 @@ func actionKind(actions []string, at int) string {
 		return ""
 	}
 	a := actions[at]
+	if a == addToQueue || a == queueAction || a == viewQueueAction {
+		return a
+	}
 	for _, kind := range []string{"Resume", "Mark", "Audio", "Subtitles", "Version", RemoveContinue, GoToShow, ShuffleShow} {
 		if strings.HasPrefix(a, kind) {
 			return kind

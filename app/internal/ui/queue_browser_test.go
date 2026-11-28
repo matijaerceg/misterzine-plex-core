@@ -77,15 +77,26 @@ func TestQueueActionsFromMovieAndEpisode(t *testing.T) {
 	p := &Preplay{app: a, item: film}
 	p.rebuild()
 	a.Push(p)
-	p.cur = slices.Index(p.actions, queueAction)
-	if p.cur < 0 {
-		t.Fatal("movie is missing its Queue action")
+	p.cur = slices.Index(p.actions, addToQueue)
+	if p.cur != 1 {
+		t.Fatal("Add to queue should be directly below Play on the first movie")
 	}
 	a.key(input.Event{Key: input.Enter}, now)
-	pickQueueAction(t, a, "Add to queue")
-	if a.top() != p || !slices.Equal(a.sessionQueue().items, []*plex.Item{film}) || a.Notice != "Added to queue" {
-		t.Fatal("movie was not added while staying on its detail page")
+	if a.top() != p || !slices.Equal(a.sessionQueue().items, []*plex.Item{film}) || a.Notice != "Added to queue" ||
+		p.actions[p.cur] != viewQueueAction {
+		t.Fatal("adding the first film should leave View queue focused on the same detail page")
 	}
+	p.periodic.pending = make(chan viewResult, 1)
+	p.periodic.pending <- viewResult{items: []*plex.Item{{Type: "movie", Title: "Feature", RatingKey: "film", ViewOffset: 30}}}
+	p.pollRefresh(now)
+	if p.actions[p.cur] != viewQueueAction {
+		t.Fatal("a background refresh moved focus off View queue")
+	}
+	a.key(input.Event{Key: input.Enter}, now)
+	if q, ok := a.top().(*queueBrowser); !ok || q.cur != -1 {
+		t.Fatal("OK after adding should open the queue on Start queue")
+	}
+	a.key(input.Event{Key: input.Back}, now)
 	a.Pop()
 
 	ep := &plex.Item{Type: "episode", Title: "Pilot", RatingKey: "episode", ChaptersLoaded: true}
@@ -95,9 +106,43 @@ func TestQueueActionsFromMovieAndEpisode(t *testing.T) {
 		t.Fatal("episode is missing its Queue action")
 	}
 	season.do(queueAction)
+	if ch := a.top().(*Chooser); ch.items[ch.cur] != addToQueue {
+		t.Fatal("building a queue must default to appending titles")
+	}
+	a.key(input.Event{Key: input.Enter}, now)
+	if !slices.Equal(a.sessionQueue().items, []*plex.Item{film, ep}) || season.actions[season.act] != viewQueueAction {
+		t.Fatal("accepting the default should preserve the order in which the titles were added")
+	}
+	season.do(queueAction)
 	pickQueueAction(t, a, "Play next")
-	if !slices.Equal(a.sessionQueue().items, []*plex.Item{ep, film}) || a.Notice != "Queued to play next" {
+	if !slices.Equal(a.sessionQueue().items, []*plex.Item{ep, film, ep}) || a.Notice != "Queued to play next" {
 		t.Fatal("Play next did not put the episode ahead of the unstarted movie")
+	}
+}
+
+func TestDetailReturnsToAddAfterClearingAndHidesOrdinarySoloPlay(t *testing.T) {
+	a := betaTestApp(t)
+	a.Plex = &plex.Client{}
+	film := &plex.Item{Type: "movie", Title: "Feature"}
+	p := &Preplay{app: a, item: film}
+	q := a.sessionQueue()
+	q.reset([]*plex.Item{film}, 0, queueMode{})
+	if q.hasLineup() {
+		t.Fatal("ordinary standalone playback should resume from the movie's own page")
+	}
+	q.clear()
+	p.rebuild()
+	a.Push(p)
+	press := func(k input.Key) { a.key(input.Event{Key: k}, time.Now()) }
+	press(input.Down) // Add to queue
+	press(input.Enter)
+	press(input.Enter) // View queue
+	press(input.Up)    // Start queue wraps to Clear queue
+	press(input.Enter)
+	pickQueueAction(t, a, "Clear queue")
+	press(input.Back)
+	if a.top() != p || p.actions[p.cur] != addToQueue || slices.Contains(p.actions, viewQueueAction) {
+		t.Fatal("the original detail page should again offer to add the first title")
 	}
 }
 

@@ -40,8 +40,9 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   library, ending in a **See all** tile that opens the library newest first. A
   library hidden in Options has no row.
 - The menu lists Home, Search, Playlists, the movie and TV libraries, Options, Exit to
-  MiSTer menu and Patreon. **Queue** appears after Playlists when there are
-  titles in the queue. A long list of libraries scrolls, and the menu opens
+  MiSTer menu and Patreon. **Queue** appears after Playlists when you have
+  queued a title or there is a lineup from a season, shuffle or playlist.
+  A long list of libraries scrolls, and the menu opens
   on the library visited last. Patreon says what a MisterZine code unlocks for
   good and holds **Beta access**; once a code has been entered, or on an
   unlocked beta, it thanks you instead. Its supporters row lists the Patreon
@@ -88,21 +89,29 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   Each title starts at the beginning. **Prev** and **Next** follow the
   playing order. At the end of a title the next one starts without the episode
   countdown, even with **Autoplay next episode** off. Stopping returns to the
-  playlist. Shuffling lasts for that playback session. The 4:3 and hidden
-  library settings apply to the titles shown and played.
-- Choose **Queue...** on a movie or episode page. **Play next** makes it
-  the next title to play. **Add to queue** puts it after your other picks
-  and ahead of the episodes a season would play automatically. When playing
-  a playlist or shuffled show, Add to queue appends to the end. You can add
-  a title more than once. Each pick starts at its beginning and plays even
-  with episode autoplay off.
-- Open **Queue** in the main menu to start watching. If you stop to browse,
-  the queue opens on the title you stopped, and OK resumes from that point.
-  Select another title to play from there. Select an upcoming title to move
-  it up or down or remove it. **Clear queue** at the end asks for confirmation.
-  Starting playback from a movie, episode or playlist page starts a fresh
-  queue. Queue edits leave the saved Plex playlist intact. Finishing the last
-  title, switching profile or server, or exiting the app clears the queue.
+  playlist with **Resume playlist** selected. Its timestamp and title show
+  where OK will resume, including after you leave and reopen the playlist.
+  For a long playlist name, Right shows the full name and Back returns to
+  the same selection. The 4:3 and hidden library settings apply to the
+  titles shown and played.
+- On a movie or episode page, choose **Add to queue** to start a lineup.
+  **View queue** is then selected. Press OK to see it, or Back to keep
+  browsing. With a lineup already built, **Queue...** offers **Add to queue**
+  first and **Play next** second. Add keeps your picks in the order you
+  chose them, ahead of automatic season episodes. For a playlist or shuffled
+  show it appends to the end. You can add the same title more than once.
+- Open **View queue** on a title page or **Queue** in the main menu. Press
+  OK on **Start queue** to watch. Select an upcoming title to move it,
+  remove it or play from there. **Clear queue** asks for confirmation.
+  After stopping, OK on the marked title resumes at its displayed time.
+- **Play** or **Resume** on the current queued title's own page also keeps
+  the lineup. If you choose a different title while you have deliberate
+  picks waiting, **Play now and keep queue** plays that title and then
+  returns to the film or episode you interrupted, at its saved time. If
+  the chosen title was already coming up, its next copy moves forward.
+  Starting another playlist or show shuffle offers to keep or replace the
+  current queue. Queue edits leave your saved Plex playlist intact. Finishing
+  the last title, switching profile or server, or exiting the app clears the queue.
 - A movie's page holds **Play** (or **Resume from** and **Play from the
   start**), **Mark watched** or **Mark unwatched**, **Audio** when there is
   more than one track, **Chapters** when available, and **Subtitles** when there are any. When the summary
@@ -186,9 +195,12 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   **Crop**, for any picture, **Downmix boost** and **Subtitle size** (see
   Display setup, Sound and Subtitles), each applied as soon as it changes,
   and after them:
-  - **View queue** shows the current title and its place in the lineup.
-    Up and Down move one title, and Left and Right move a page. OK on
-    another title starts it. Back returns to More while the video keeps playing.
+  - **View queue** shows what's playing and lets you jump to another title.
+    You can also press Down on the unobstructed video to open it directly.
+    With the playback controls showing, press Down twice. Up and Down select
+    a title, and Left and Right move a page. The playing position stays at
+    the top as you browse. OK starts the selected title. Back returns to the
+    video or to More, whichever you opened the queue from.
   - **Chapters**, when available: OK opens the scene browser described below.
   - **Autoplay next** (episodes): On or Off by Left, Right or OK; the Options
     setting, saved at once, and the end of this playback follows it.

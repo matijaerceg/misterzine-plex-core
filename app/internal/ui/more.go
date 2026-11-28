@@ -12,7 +12,7 @@ import (
 // settings that are the app's own (Options shows them too) and a read-only
 // page of what is playing.
 const (
-	moreQueue    = "View queue"
+	moreQueue    = viewQueueAction
 	moreAutoplay = "Autoplay next"
 	moreDirect   = "Direct play"
 	moreBitrate  = "Video bitrate"

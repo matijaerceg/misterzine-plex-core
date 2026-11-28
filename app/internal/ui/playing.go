@@ -168,14 +168,16 @@ type panelState struct {
 }
 
 type listMode struct {
-	kind  string
-	hint  string
-	items []string
-	queue []*plex.Item // View queue renders only the rows in its uploaded window
-	vals  []string     // More: each row's value, on the right
-	cur   int
-	set   int
-	off   int // subtitles: item 0 is Off
+	kind       string
+	hint       string
+	items      []string
+	queue      []*plex.Item // View queue renders only the rows in its uploaded window
+	queueFirst int          // first visible queue row
+	fromVideo  bool         // the Down shortcut returns directly to the video
+	vals       []string     // More: each row's value, on the right
+	cur        int
+	set        int
+	off        int // subtitles: item 0 is Off
 	// More: the Video bitrate step Left and Right have picked, applied by
 	// OK (-1 for none picked); Playback info: when its values were made
 	step   int
@@ -255,12 +257,7 @@ func (l *listMode) rowTitle(i int) string {
 	if l.queue == nil {
 		return l.items[i]
 	}
-	it := l.queue[i]
-	title := numberedQueueItem(i, it)
-	if it.Type == "episode" && it.GrandTitle != "" {
-		title += " - " + it.GrandTitle
-	}
-	return title
+	return numberedQueueItem(i, l.queue[i])
 }
 
 // uploadRange covers the list rows touched by a strip of overlay pixels.
@@ -686,10 +683,7 @@ func (p *Playing) choose(l *listMode) {
 		case chaptersLabel:
 			p.openChapters(time.Now())
 		case moreQueue:
-			view := &listMode{kind: moreQueue, hint: "Playing " + itoa(p.idx+1) + " of " + itoa(len(p.queue)),
-				queue: p.queue, cur: p.idx, set: p.idx}
-			view.to = view.top() + p.idx*view.rowH() - OsdListH/2
-			p.showList(view)
+			p.openQueue(false)
 		case moreAutoplay:
 			p.toggleAutoplay(l)
 		case moreDirect:
@@ -730,6 +724,11 @@ func (p *Playing) restartTracks() {
 
 // closeList returns from a track list to the controls.
 func (p *Playing) closeList() {
+	if p.list.fromVideo {
+		p.list = nil
+		p.visible = false
+		return
+	}
 	if p.list.kind == moreInfo || p.list.kind == moreQueue {
 		p.reopenMore(p.list.kind)
 		return
@@ -784,15 +783,11 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 		arrow := ev.Key == input.Left || ev.Key == input.Right
 		if l.kind == moreQueue && (arrow || ev.Key == input.JumpBack || ev.Key == input.JumpFwd) {
 			if !ev.Release {
-				rows := max(1, (OsdListH-l.top())/l.rowH())
+				rows := queueRows
 				if ev.Key == input.Left || ev.Key == input.JumpBack {
 					rows = -rows
 				}
-				l.cur = max(0, min(l.rowCount()-1, l.cur+rows))
-				l.window()
-				if l.at != l.to {
-					l.at, l.loaded = l.to, false // jump directly to the new page
-				}
+				l.moveQueue(max(0, min(l.rowCount()-1, l.cur+rows)), true)
 				p.dirty = true
 			}
 			return false
@@ -860,16 +855,17 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 		case input.Up, input.Down:
 			from := l.cur
 			if n := l.rowCount(); n > 0 {
+				next := (l.cur + 1) % n
 				if ev.Key == input.Up {
-					l.cur = (l.cur + n - 1) % n
-				} else {
-					l.cur = (l.cur + 1) % n
+					next = (l.cur + n - 1) % n
 				}
+				if l.kind == moreQueue {
+					l.moveQueue(next, false)
+					break
+				}
+				l.cur = next
 			}
 			l.window()
-			if l.kind == moreQueue && abs(l.to-l.at) >= OsdListH {
-				l.at, l.loaded = l.to, false // wrapping to the other end of a long queue
-			}
 			if p.arrowsMove(l, from) {
 				l.loaded = false // the cursor row's arrows are brighter
 			}
@@ -882,6 +878,9 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 			}
 		case input.Back:
 			if !ev.Repeat {
+				if l.fromVideo {
+					p.closedAt = now
+				}
 				p.closeList()
 			}
 		case input.Enter:
@@ -959,9 +958,15 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 		p.shownAt = now
 		p.dirty = true
 	case input.Down:
-		if !ev.Repeat && p.visible {
+		if ev.Repeat {
+			break
+		}
+		if p.visible {
 			p.visible = false // off the buttons row: the opposite of Up bringing it
 			p.dirty = true
+		} else if len(p.queue) != 0 && !p.scrub && !p.peeking(now) && p.epHold == 0 && !p.skipShown(now) {
+			p.show(now)
+			p.openQueue(true)
 		}
 	case input.Enter:
 		if ev.Repeat {
@@ -1211,6 +1216,10 @@ func (p *Playing) Tick(now time.Time, osd OSD, field bool) {
 	var x, y int
 	if p.list != nil {
 		l := p.list
+		if l.kind == moreQueue {
+			p.showQueuePage(osd)
+			return
+		}
 		p.refreshInfo(now)
 		osd.Dot(0, 0, 0, false)
 		moved := false
@@ -1615,6 +1624,9 @@ func (p *Playing) composeStatic(c *gfx.Canvas, peek, timed bool) {
 		p.timeY = y - 3
 	} else {
 		c.Text(p.menuX(), y, f.SmallBold, gfx.GreyLo, clock(int(p.pos))+" / "+clock(int(p.dur)))
+		if !peek && len(p.queue) > 0 {
+			c.TextCenter(p.safeX()+pw/2, y, f.SmallBold, gfx.GreyHi, queueShortcut)
+		}
 		if p.dur > 0 {
 			c.TextRight(p.safeX()+p.safeW(), y, f.SmallBold, gfx.GreyLo, "-"+clock(int(p.dur-p.pos)))
 		}

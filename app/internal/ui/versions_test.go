@@ -65,8 +65,8 @@ func newVersionRig(t *testing.T, stopAt float64) *versionRig {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		wrap := func(body string) { _, _ = w.Write([]byte(`<MediaContainer size="1">` + body + `</MediaContainer>`)) }
 		switch p := req.URL.Path; {
-		case p == "/library/metadata/film":
-			wrap(versionsXML("film", "movie", true))
+		case p == "/library/metadata/film" || p == "/library/metadata/film2":
+			wrap(versionsXML(strings.TrimPrefix(p, "/library/metadata/"), "movie", true))
 		case p == "/library/metadata/ep1" || p == "/library/metadata/ep2":
 			wrap(versionsXML(strings.TrimPrefix(p, "/library/metadata/"), "episode", true))
 		case p == "/library/metadata/season/children":
@@ -80,19 +80,23 @@ func newVersionRig(t *testing.T, stopAt float64) *versionRig {
 	dir := t.TempDir()
 	status := dir + "/status"
 	p := &Player{Client: client, Binary: "jfplay-test", Fifo: dir + "/fifo", Status: status, LogTo: dir + "/log"}
-	p.exec = func(_ string, args ...string) *exec.Cmd {
-		r.mu.Lock()
-		r.played = append(r.played, args[len(args)-1])
-		r.mu.Unlock()
-		script := fmt.Sprintf("printf 'state=playing\\nposition=%g\\nduration=1000\\n' > '%s'", stopAt, status)
-		return exec.Command("sh", "-c", script)
-	}
 	cfg := &Config{NoTheme: true, path: filepath.Join(t.TempDir(), "settings.json")}
 	p.Kbps, p.DirectPlay = cfg.BitrateKbps, cfg.DirectPlay
 	r.a = &App{Log: log.New(r.logs, "", 0), Out: &foreignOut{gfx.NewCanvas(8, 4)}, Plex: client, Player: p,
 		Cfg: cfg, Wake: make(chan struct{}, 1), later: make(chan func(), 32), F: appFonts()}
 	r.a.stack = []Screen{&splashTestScreen{}}
+	r.stopAt(stopAt)
 	return r
+}
+
+func (r *versionRig) stopAt(seconds float64) {
+	r.a.Player.exec = func(_ string, args ...string) *exec.Cmd {
+		r.mu.Lock()
+		r.played = append(r.played, args[len(args)-1])
+		r.mu.Unlock()
+		script := fmt.Sprintf("printf 'state=playing\\nposition=%g\\nduration=1000\\n' > '%s'", seconds, r.a.Player.Status)
+		return exec.Command("sh", "-c", script)
+	}
 }
 
 // playedParts are the parts the starts opened as stored ("pfilm-12") or
