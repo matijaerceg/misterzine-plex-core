@@ -165,6 +165,7 @@ type App struct {
 	subtitles   subtitleMemory // text tracks found undrawable this run (subtitles.go)
 	dim         idleDim
 	playing     bool            // a playback has the screen (playLoop), paused or not
+	lineup      watchQueue      // current playback and its remaining titles
 	playReports <-chan struct{} // the latest session's stopped report, for ordered refreshes
 	memoChecked bool            // Home has been reached this run and the memos looked at (memo.go)
 
@@ -412,6 +413,41 @@ type queueMode struct {
 // chosen. An empty why settles it first (firstVersion), which may hold the play
 // for the version chooser as the beta code entry holds it.
 func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int, after func(last *plex.Item, finished bool), mode queueMode, why string) {
+	if it == nil {
+		return
+	}
+	if idx < 0 || idx >= len(queue) {
+		queue, idx = []*plex.Item{it}, 0
+	} else if queue[idx] != it {
+		queue = slices.Clone(queue)
+		queue[idx] = it
+	}
+	// A pending new lineup must not displace the active queue if the viewer
+	// backs out of the version chooser or beta access screen.
+	pending := &watchQueue{items: queue, origin: mode}
+	a.playWatchQueue(pending, idx, offset, after, why)
+}
+
+func (a *App) playSessionQueue(idx int) {
+	q := a.sessionQueue()
+	if idx < 0 || idx >= len(q.items) {
+		return
+	}
+	offset := 0
+	if q.started && idx == q.index {
+		offset = q.offset
+	}
+	a.playWatchQueue(q, idx, offset, nil, "")
+}
+
+func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *plex.Item, finished bool), why string) {
+	it := q.items[idx]
+	client := a.Plex
+	continuePlay := func(why string) {
+		if a.Plex == client && idx < len(q.items) && q.items[idx] == it {
+			a.playWatchQueue(q, idx, offset, after, why)
+		}
+	}
 	last, finished, held := it, false, false
 	if after != nil {
 		// deferred first, so it runs last: after the theme and Home
@@ -430,7 +466,7 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 		if err := a.Player.Access(); err != nil {
 			if err == beta.ErrLocked {
 				held = true // the code entry plays it, then calls after
-				a.Push(NewBetaAccess(a, func() { a.playSettled(it, offset, queue, idx, after, mode, why) }))
+				a.Push(NewBetaAccess(a, func() { continuePlay(why) }))
 			} else {
 				a.Notice, a.NoticeAt = err.Error(), time.Now()
 				a.dirty = true
@@ -438,11 +474,13 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 			return
 		}
 	}
+	if why == "" && q.started && idx == q.index && q.versionID != "" && plex.VersionIndex(it.Versions, q.versionID) >= 0 {
+		a.useVersion(it, q.versionID)
+		why = "queue resume"
+	}
 	if why == "" {
 		// a pick plays it, then calls after; Back plays nothing
-		if why, held = a.firstVersion(it, offset, mode.shuffled, func(why string) {
-			a.playSettled(it, offset, queue, idx, after, mode, why)
-		}); held {
+		if why, held = a.firstVersion(it, offset, q.origin.shuffled, continuePlay); held {
 			return
 		}
 	}
@@ -496,8 +534,18 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 	}()
 	a.Player.Reap()
 	a.crop = a.Cfg.Crop.valid()
+	active := a.sessionQueue()
+	if active != q {
+		active.reset(q.items, idx, q.origin)
+		q = active
+	}
+	if offset < 0 {
+		offset = it.ViewOffset
+	}
 	for {
 		last, finished = it, false
+		q.index, q.offset, q.started = idx, offset, true
+		q.versionID = it.VersionID
 		a.Log.Printf("play %s (%s) at %d", it.Title, it.RatingKey, offset)
 		a.Starting = time.Now()
 		a.blank()
@@ -513,8 +561,8 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 			a.Notice, a.NoticeAt = err.Error(), time.Now()
 			break
 		}
-		ctl := NewPlaying(a, it, queue, idx, sess.SendUI)
-		ctl.playlist = mode.playlist
+		ctl := NewPlaying(a, it, q.items, idx, sess.SendUI)
+		ctl.playlist = q.origin.playlist || q.manuallyAdded(idx+1)
 		ctl.direct = sess.Direct
 		ctl.completedSeeks = sess.CompletedSeeks
 		ctl.streamModes = sess.StreamModes
@@ -523,16 +571,20 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 		ctl.streams = sess.Streams
 		ctl.version = sess.Version
 		ctl.pos = float64(offset)
-		if offset < 0 {
-			ctl.pos = float64(it.ViewOffset)
-		}
 		ctl.starting, ctl.waitSpec = a.osd != nil, os.Getenv("PLEXCRT_WAIT_DOT")
 		next, cleanExit := a.playLoop(sess, ctl)
+		if id := sess.Version(); id != "" {
+			q.versionID = id
+		}
 		a.playReports = sess.ReportsDone()
 		status := readPlayerStatus(a.Player.Status)
-		finished = ctl.finished()
-		if mode.playlist {
-			finished = cleanExit && sess.playlistReachedEnd(status)
+		if pos, _, started := sess.FinalPosition(); started || status["state"] == "ended" {
+			q.offset = max(0, int(pos))
+		}
+		reachedEnd := cleanExit && sess.playlistReachedEnd(status)
+		finished = reachedEnd || ctl.finished()
+		if q.origin.playlist || q.manuallyAdded(idx) {
+			finished = reachedEnd
 		}
 		a.notePlayed(it, sess, finished) // at once: the server has it only after the report
 		a.refreshPlayedItem(it, a.playReports)
@@ -541,17 +593,25 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 			a.NoticeAt = time.Now()
 			break
 		}
-		if next == 0 && cleanExit && finished && idx+1 < len(queue) {
-			if mode.playlist || (a.runsOn(mode.shuffled) && a.countdown(queue[idx+1])) {
-				next = 1
+		if next == 0 && reachedEnd {
+			if idx+1 == len(q.items) {
+				q.clear()
+				break
 			}
+			if !q.origin.playlist && !q.manuallyAdded(idx+1) &&
+				(!a.runsOn(q.origin.shuffled) || !a.countdown(q.items[idx+1])) {
+				q.index, q.offset, q.started = idx+1, 0, false
+				q.versionID = ""
+				break
+			}
+			next = 1
 		}
-		if next == 0 || queue == nil || idx+next < 0 || idx+next >= len(queue) {
+		if next == 0 || idx+next < 0 || idx+next >= len(q.items) {
 			break
 		}
 		idx += next
-		it = queue[idx]
-		offset = startOf(it, mode.playlist || mode.shuffled)
+		it = q.items[idx]
+		offset = startOf(it, q.origin.playlist || q.origin.shuffled || q.manuallyAdded(idx))
 		a.startingVersion(it, a.quietVersion(it)) // never asks along a queue
 	}
 	a.Starting = time.Time{}
@@ -599,7 +659,7 @@ func updateOverlay(osd OSD, fn func()) {
 
 // playLoop runs one playback: the wait dot until the picture is up, then
 // keys go to the overlay controller, which brings the dot back whenever
-// the frames stop. Returns the controller's Next (+1/-1 for the queue, 0
+// the frames stop. Returns the distance to the selected queue item (zero
 // to stop) and whether the worker exited cleanly without a UI stop.
 func (a *App) playLoop(sess *Session, ctl *Playing) (int, bool) {
 	// The overlay is drawn once per field, right after the core's field
@@ -894,6 +954,9 @@ func (a *App) menuItems() ([]*plex.Item, int) {
 		{Title: "Search", Type: "search"},
 		{Title: "Playlists", Type: "playlists"},
 	}
+	if len(a.sessionQueue().items) > 0 {
+		items = append(items, &plex.Item{Title: "Queue", Type: "queue"})
+	}
 	for _, s := range a.libraries() {
 		items = append(items, &plex.Item{RatingKey: s.Key, Title: s.Title, Type: "section", Key: s.Key})
 	}
@@ -918,6 +981,8 @@ func (a *App) MenuPick(d *Drawer, it *plex.Item) {
 		d.Close(func() { a.Push(NewSearch(a)) })
 	case "playlists":
 		d.Close(a.OpenPlaylists)
+	case "queue":
+		d.Close(a.openQueue)
 	case "options":
 		a.Push(NewOptions(a))
 	case "patreon":
@@ -1059,6 +1124,7 @@ func (a *App) SignOut() {
 // signedOut drops the client and everything listed through it.
 func (a *App) signedOut() {
 	a.Plex = nil
+	a.lineup = watchQueue{}
 	a.Art.SetClient(nil)
 	a.secs = nil
 	a.pagers = map[string]*Pager{}

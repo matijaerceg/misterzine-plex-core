@@ -65,25 +65,30 @@ func (p *playlistBrowser) Key(ev input.Event, now time.Time) {
 	if n == 0 || ev.Release {
 		return
 	}
-	switch ev.Key {
-	case input.Up:
-		p.cur = (p.cur + n - 1) % n
-	case input.Down:
-		p.cur = (p.cur + 1) % n
-	case input.JumpBack:
-		p.cur = max(0, p.cur-playlistRows)
-	case input.JumpFwd:
-		p.cur = min(n-1, p.cur+playlistRows)
-	case input.Enter:
-		if ev.Repeat {
-			return
-		}
-		if p.list == nil {
-			p.open(p.items[p.cur])
-			return
-		}
-		p.app.PlayPlaylist(p.items, max(0, p.cur-playlistActions), p.cur == 1)
+	p.cur = browseListCursor(p.cur, n, ev.Key)
+	if ev.Key != input.Enter || ev.Repeat {
+		return
 	}
+	if p.list == nil {
+		p.open(p.items[p.cur])
+		return
+	}
+	p.app.PlayPlaylist(p.items, max(0, p.cur-playlistActions), p.cur == 1)
+}
+
+// Up and Down wrap through a nonempty list; L and R step a page at a time.
+func browseListCursor(cur, n int, key input.Key) int {
+	switch key {
+	case input.Up:
+		return (cur + n - 1) % n
+	case input.Down:
+		return (cur + 1) % n
+	case input.JumpBack:
+		return max(0, cur-playlistRows)
+	case input.JumpFwd:
+		return min(n-1, cur+playlistRows)
+	}
+	return cur
 }
 
 func (p *playlistBrowser) rowTitle(row int) string {
@@ -96,7 +101,10 @@ func (p *playlistBrowser) rowTitle(row int) string {
 	case 1:
 		return "Shuffle"
 	}
-	it := p.items[row-playlistActions]
+	return queueItemLabel(p.items[row-playlistActions])
+}
+
+func queueItemLabel(it *plex.Item) string {
 	if it.Type == "episode" {
 		return it.Label()
 	}

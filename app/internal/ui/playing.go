@@ -38,7 +38,7 @@ type Playing struct {
 	item                   *plex.Item
 	metadata               chan *plex.Item // fetched off-thread, applied by Tick on the UI thread
 	queue                  []*plex.Item    // the titles around it, for Prev and Next
-	playlist               bool            // playing a saved playlist
+	playlist               bool            // the next title was explicitly queued
 	idx                    int
 	send                   func(string)
 	direct                 func() bool // whether the stream is the file as stored (Session.Direct); nil is a transcode
@@ -81,7 +81,7 @@ type Playing struct {
 	pillY      int
 	composed   bool
 	painter    *painter
-	Next       int // set to +1 or -1 when Prev or Next was chosen; the queue continues
+	Next       int // signed distance to the chosen occurrence in the queue
 
 	list           *listMode // an open audio or subtitle list
 	chapters       chapterState
@@ -171,7 +171,8 @@ type listMode struct {
 	kind  string
 	hint  string
 	items []string
-	vals  []string // More: each row's value, on the right
+	queue []*plex.Item // View queue renders only the rows in its uploaded window
+	vals  []string     // More: each row's value, on the right
 	cur   int
 	set   int
 	off   int // subtitles: item 0 is Off
@@ -214,11 +215,12 @@ func (p *Playing) closePainter(osd OSD) <-chan struct{} {
 
 // The list column.
 const (
-	OsdListW    = 512                // column width; 2048-byte rows: the VCR look's longest More row whole
-	OsdListH    = SafeBottom - SafeY // the window: from the safe top down
-	OsdListTop  = 64                 // the first row, below the title
-	OsdListRowH = MenuRowH
-	OsdListPad  = 16
+	OsdListW      = 512                // column width; 2048-byte rows: the VCR look's longest More row whole
+	OsdListH      = SafeBottom - SafeY // the window: from the safe top down
+	OsdListTop    = 64                 // the first row, below the title
+	OsdListRowH   = MenuRowH
+	OsdListPad    = 16
+	listTickSpace = 52 // right margin for both themes' current-item marks
 )
 
 // height is the column's height in pixels.
@@ -240,7 +242,32 @@ func (l *listMode) top() int {
 	}
 	return OsdListTop
 }
-func (l *listMode) height() int { return l.top() + len(l.items)*l.rowH() + OsdListPad }
+func (l *listMode) rowCount() int {
+	if l.queue != nil {
+		return len(l.queue)
+	}
+	return len(l.items)
+}
+
+func (l *listMode) height() int { return l.top() + l.rowCount()*l.rowH() + OsdListPad }
+
+func (l *listMode) rowTitle(i int) string {
+	if l.queue == nil {
+		return l.items[i]
+	}
+	it := l.queue[i]
+	title := numberedQueueItem(i, it)
+	if it.Type == "episode" && it.GrandTitle != "" {
+		title += " - " + it.GrandTitle
+	}
+	return title
+}
+
+// uploadRange covers the list rows touched by a strip of overlay pixels.
+func (l *listMode) uploadRange(base, height int) (first, end int) {
+	h := l.rowH()
+	return max(0, (base-l.top())/h), min(l.rowCount(), (base+height-l.top()+h-1)/h)
+}
 
 // window aims the scroll so the cursor's row is inside it: scrolling up
 // to the first item brings the title back.
@@ -615,7 +642,7 @@ const listValGap = 16
 // tick's room, and short of a right-aligned value valW wide (0 for none)
 // by listValGap, so the two never run into each other.
 func listItemW(x, valW int) int {
-	w := OsdListW - x - 52
+	w := OsdListW - x - listTickSpace
 	if valW > 0 {
 		w = min(w, OsdListW-OsdListPad-valW-listValGap-x)
 	}
@@ -658,6 +685,11 @@ func (p *Playing) choose(l *listMode) {
 		switch l.items[l.cur] {
 		case chaptersLabel:
 			p.openChapters(time.Now())
+		case moreQueue:
+			view := &listMode{kind: moreQueue, hint: "Playing " + itoa(p.idx+1) + " of " + itoa(len(p.queue)),
+				queue: p.queue, cur: p.idx, set: p.idx}
+			view.to = view.top() + p.idx*view.rowH() - OsdListH/2
+			p.showList(view)
 		case moreAutoplay:
 			p.toggleAutoplay(l)
 		case moreDirect:
@@ -669,6 +701,11 @@ func (p *Playing) choose(l *listMode) {
 		}
 	case moreInfo:
 		p.closeList() // read only: OK goes back as Back does
+	case moreQueue:
+		p.Next = l.cur - p.idx
+		if p.Next == 0 {
+			p.closeList() // selecting the current occurrence keeps its position
+		}
 	default:
 		p.app.selectStream(p.item, l.kind, l.cur-l.off)
 		p.list = nil
@@ -693,8 +730,8 @@ func (p *Playing) restartTracks() {
 
 // closeList returns from a track list to the controls.
 func (p *Playing) closeList() {
-	if p.list.kind == moreInfo {
-		p.reopenMore(moreInfo)
+	if p.list.kind == moreInfo || p.list.kind == moreQueue {
+		p.reopenMore(p.list.kind)
 		return
 	}
 	p.list = nil
@@ -745,10 +782,25 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 	// before the timeline or generic list handlers can act on them.
 	if l := p.list; l != nil {
 		arrow := ev.Key == input.Left || ev.Key == input.Right
+		if l.kind == moreQueue && (arrow || ev.Key == input.JumpBack || ev.Key == input.JumpFwd) {
+			if !ev.Release {
+				rows := max(1, (OsdListH-l.top())/l.rowH())
+				if ev.Key == input.Left || ev.Key == input.JumpBack {
+					rows = -rows
+				}
+				l.cur = max(0, min(l.rowCount()-1, l.cur+rows))
+				l.window()
+				if l.at != l.to {
+					l.at, l.loaded = l.to, false // jump directly to the new page
+				}
+				p.dirty = true
+			}
+			return false
+		}
 		if l.kind == moreInfo && (arrow || ev.Key == input.Up || ev.Key == input.Down) {
 			return false
 		}
-		if arrow && l.kind == "More" && l.cur >= 0 && l.cur < len(l.items) && l.items[l.cur] == moreInfo {
+		if arrow && l.kind == "More" && l.cur >= 0 && l.cur < len(l.items) && (l.items[l.cur] == moreInfo || l.items[l.cur] == moreQueue) {
 			return false
 		}
 	}
@@ -807,7 +859,7 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 		switch ev.Key {
 		case input.Up, input.Down:
 			from := l.cur
-			if n := len(l.items); n > 0 {
+			if n := l.rowCount(); n > 0 {
 				if ev.Key == input.Up {
 					l.cur = (l.cur + n - 1) % n
 				} else {
@@ -815,6 +867,9 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 				}
 			}
 			l.window()
+			if l.kind == moreQueue && abs(l.to-l.at) >= OsdListH {
+				l.at, l.loaded = l.to, false // wrapping to the other end of a long queue
+			}
 			if p.arrowsMove(l, from) {
 				l.loaded = false // the cursor row's arrows are brighter
 			}
@@ -832,6 +887,9 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 		case input.Enter:
 			if !ev.Repeat {
 				p.choose(l)
+				if p.Next != 0 {
+					return true
+				}
 			}
 		}
 		p.shownAt = now
@@ -1494,11 +1552,25 @@ func (p *Playing) compose(peek bool) {
 	}
 }
 
+// panelCaption shows the destination of a focused navigation button or the
+// chapter under the scrub cursor.
+func (p *Playing) panelCaption(timed bool) string {
+	if p.visible && !timed {
+		switch p.playbackButtons()[p.focus] {
+		case "Prev":
+			return p.queueSkipLabel(-1)
+		case "Next":
+			return p.queueSkipLabel(1)
+		}
+	}
+	return p.chapterCaption(timed)
+}
+
 // staticKey describes the static panel, without the running time.
 func (p *Playing) staticKey(peek, timed bool) string {
 	it := p.item
 	return it.Title + it.GrandTitle + it.Edition + "|" + itoa(int(p.pos)) + "|" + itoa(p.focus) + "|" + itoa(btoi(p.paused)) +
-		"|" + itoa(btoi(p.scrub)) + "|" + itoa(btoi(peek)) + "|" + itoa(btoi(timed)) + p.bufferKey() + p.chapterCaption(timed)
+		"|" + itoa(btoi(p.scrub)) + "|" + itoa(btoi(peek)) + "|" + itoa(btoi(timed)) + p.bufferKey() + p.panelCaption(timed)
 }
 
 // composeStatic paints the panel into c: the title, the pill, the times
@@ -1508,7 +1580,7 @@ func (p *Playing) composeStatic(c *gfx.Canvas, peek, timed bool) {
 	c.Fill(0, 0, c.W, c.H, gfx.Bg)
 	it := p.item
 	title, sub := heading(it)
-	if caption := p.chapterCaption(timed); caption != "" {
+	if caption := p.panelCaption(timed); caption != "" {
 		sub = caption
 	}
 	y := 14
@@ -1622,6 +1694,23 @@ func (p *Playing) composeSkip() {
 
 }
 
+// queueSkipLabel names the entry a skip would play; mixed queues can have
+// different kinds of title on either side of the current one.
+func (p *Playing) queueSkipLabel(d int) string {
+	target := p.idx + d
+	if target < 0 || target >= len(p.queue) {
+		return ""
+	}
+	direction := "Next"
+	if d < 0 {
+		direction = "Previous"
+	}
+	if it := p.queue[target]; it != nil && it.Type == "episode" {
+		return direction + " episode"
+	}
+	return direction + " title"
+}
+
 // composeEpisode paints the shoulder hold's direction and progress.
 func (p *Playing) composeEpisode(d, fill int) {
 	c := &gfx.Canvas{W: 240, H: 40, Pix: p.canvas.Pix[:240*40*4]}
@@ -1629,14 +1718,7 @@ func (p *Playing) composeEpisode(d, fill int) {
 		p.alpha[i] = OsdAlpha
 	}
 	p.alphaDone = false
-	direction := "Next"
-	if d < 0 {
-		direction = "Previous"
-	}
-	label := direction + " episode"
-	if p.playlist {
-		label = direction + " title"
-	}
+	label := p.queueSkipLabel(d)
 	if p.app.vcr() {
 		c.Fill(0, 0, c.W, c.H, vcrBlue)
 		label = strings.ToUpper(label)
@@ -1695,13 +1777,16 @@ func (p *Playing) uploadList(osd OSD) {
 		if l.hint != "" {
 			title += " (" + l.hint + ")"
 		}
-		c.Text(p.menuX(), 16, f.Title, gfx.Grey, title)
-	}
-	for i, item := range l.items {
-		y := OsdListTop + i*OsdListRowH - base
-		if y+OsdListRowH <= 0 || y >= rows {
-			continue
+		width := c.W - p.menuX() - OsdListPad
+		font := f.Title
+		if font.Width(title) > width {
+			font = f.Body
 		}
+		c.Text(p.menuX(), 16, font, gfx.Grey, font.Fit(title, width))
+	}
+	first, end := l.uploadRange(base, rows)
+	for i := first; i < end; i++ {
+		y := OsdListTop + i*OsdListRowH - base
 		left, right := p.listArrows(l, i)
 		arrowsW := 0
 		if left != arrowNone || right != arrowNone {
@@ -1711,7 +1796,7 @@ func (p *Playing) uploadList(osd OSD) {
 		if i < len(l.vals) {
 			val = l.vals[i]
 		}
-		item, val = listRowText(f.Body, p.menuX(), item, val, arrowsW)
+		item, val := listRowText(f.Body, p.menuX(), l.rowTitle(i), val, arrowsW)
 		c.Text(p.menuX(), y, f.Body, gfx.GreyHi, item)
 		if i == l.set {
 			tick(c, OsdListW-30, y+f.Body.Height()/2, gfx.GreyHi)

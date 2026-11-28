@@ -338,10 +338,12 @@ func TestSeasonStreamsKeepRemoveSelected(t *testing.T) {
 	if s.actions[s.act] != RemoveContinue {
 		t.Fatalf("fixture: %q", s.actions)
 	}
+	before := len(s.actions)
 	s.streamsArrived(ep, &plex.Item{PartID: "p",
 		Audio: []plex.Stream{{ID: "1", Title: "English", Selected: true}, {ID: "2", Title: "French"}},
 		Subs:  []plex.Stream{{ID: "3", Title: "English (SRT)"}}})
-	if len(s.actions) != 7 || s.actions[s.act] != RemoveContinue {
+	if len(s.actions) != before+2 || !slices.Contains(s.actions, "Audio: English") ||
+		!slices.Contains(s.actions, "Subtitles: Off") || s.actions[s.act] != RemoveContinue {
 		t.Fatalf("after the tracks landed: %q, cursor on %q", s.actions, s.actions[s.act])
 	}
 }

@@ -124,7 +124,7 @@ func (p *Playing) composeStaticVCR(c *gfx.Canvas, peek, timed bool) {
 	c.Fill(0, 0, c.W, c.H, vcrBlue)
 	x0, w := p.safeX(), p.safeW()
 	title, sub := heading(p.item)
-	if caption := p.chapterCaption(timed); caption != "" {
+	if caption := p.panelCaption(timed); caption != "" {
 		sub = caption
 	}
 	y := 12
@@ -323,11 +323,9 @@ func (p *Playing) drawListVCR(c *gfx.Canvas, base int) {
 		}
 		c.PixelText(x, 18, f, vcrText, vcrShadow, f.Fit(title, OsdListW-x-OsdListPad))
 	}
-	for i, item := range l.items {
+	first, end := l.uploadRange(base, c.H)
+	for i := first; i < end; i++ {
 		y := OsdListTop + i*OsdListRowH - base
-		if y+OsdListRowH <= 0 || y >= c.H {
-			continue
-		}
 		left, right := p.listArrows(l, i)
 		arrowsW := 0
 		if left != arrowNone || right != arrowNone {
@@ -337,7 +335,7 @@ func (p *Playing) drawListVCR(c *gfx.Canvas, base int) {
 		if i < len(l.vals) {
 			v = strings.ToUpper(l.vals[i])
 		}
-		item, v = listRowText(vcrSmall, x, item, v, arrowsW)
+		item, v := listRowText(vcrSmall, x, l.rowTitle(i), v, arrowsW)
 		c.PixelText(x, y+2, vcrSmall, vcrText, vcrShadow, item)
 		if i == l.set {
 			c.PixelText(OsdListW-34, y+2, vcrSmall, vcrText, vcrShadow, string(gfx.PixelTick))
