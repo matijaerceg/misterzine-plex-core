@@ -140,6 +140,9 @@ func TestDetailReturnsToAddAfterClearingAndHidesOrdinarySoloPlay(t *testing.T) {
 	press(input.Up)    // Start queue wraps to Clear queue
 	press(input.Enter)
 	pickQueueAction(t, a, "Clear queue")
+	if a.Notice != "Queue cleared" {
+		t.Fatalf("clearing left a stale message: %q", a.Notice)
+	}
 	press(input.Back)
 	if a.top() != p || p.actions[p.cur] != addToQueue || slices.Contains(p.actions, viewQueueAction) {
 		t.Fatal("the original detail page should again offer to add the first title")
@@ -225,9 +228,13 @@ func TestQueueBrowserEditsUpcomingAndConfirmsClear(t *testing.T) {
 		t.Fatal("row or selection did not follow Move down")
 	}
 	press(input.Enter)
+	a.Notice, a.NoticeAt = "Added to queue", now
 	pickQueueAction(t, a, "Remove from queue")
 	if screen.cur != 2 || !slices.Equal(q.items, []*plex.Item{past, current, second}) {
 		t.Fatal("Remove should focus the nearest video")
+	}
+	if a.Notice != "Removed from queue" || a.NoticeAt.Before(now) {
+		t.Fatalf("removing left a stale message: %q", a.Notice)
 	}
 	press(input.Down)
 	press(input.Enter)
