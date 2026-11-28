@@ -121,6 +121,7 @@ func (s *queueBrowser) Key(ev input.Event, now time.Time) {
 			if i == 1 {
 				q.clear()
 				s.cur = 0
+				s.app.Notice, s.app.NoticeAt = "Queue cleared", time.Now()
 			}
 		}))
 		return
@@ -159,6 +160,7 @@ func (s *queueBrowser) Key(ev input.Event, now time.Time) {
 		case "Remove from queue":
 			if q.remove(at) {
 				s.cur = max(0, min(at, len(q.items)-1))
+				s.app.Notice, s.app.NoticeAt = "Removed from queue", time.Now()
 			}
 		default:
 			s.app.playSessionQueue(at)
@@ -175,6 +177,7 @@ func (s *queueBrowser) Draw(c *gfx.Canvas, now time.Time) bool {
 	if len(q.items) == 0 {
 		a.text(c, MenuX, playlistListY, f.Body, gfx.GreyHi, "Your queue is empty.")
 		a.text(c, MenuX, playlistListY+MenuRowH, f.Small, gfx.GreyLo, "Choose Add to queue on a movie or episode.")
+		a.text(c, MenuX, SafeBottom-22, f.SmallBold, gfx.GreyHi, "Back to return")
 		return false
 	}
 	head := btoi(showStartQueue(q))
