@@ -95,6 +95,7 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   the same selection. The 4:3 and hidden library settings apply to the
   titles shown and played.
 - On a movie or episode page, choose **Add to queue** to start a lineup.
+  If your first pick is the movie you just stopped, it keeps your place.
   **View queue** is then selected. Press OK to see it, or Back to keep
   browsing. With a lineup already built, **Queue...** offers **Add to queue**
   first and **Play next** second. Add keeps your picks in the order you

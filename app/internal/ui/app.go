@@ -485,11 +485,7 @@ func (a *App) playSessionQueue(idx int) {
 	if idx < 0 || idx >= len(q.items) {
 		return
 	}
-	offset := 0
-	if stop := q.stopAt(idx); stop != nil {
-		offset = stop.offset
-	}
-	a.playWatchQueue(q, idx, offset, nil, "", q.origin.shuffled)
+	a.playWatchQueue(q, idx, q.startOffset(idx), nil, "", q.origin.shuffled)
 }
 
 func (a *App) restoreQueueVersion(it *plex.Item, stop *queueStop) string {
@@ -671,12 +667,8 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 		}
 		idx += next
 		it = q.items[idx]
-		offset = startOf(it, q.origin.playlist || q.origin.shuffled || q.manuallyAdded(idx))
-		stop := q.stopAt(idx)
-		if stop != nil {
-			offset = stop.offset
-		}
-		why = a.restoreQueueVersion(it, stop)
+		offset = q.startOffset(idx)
+		why = a.restoreQueueVersion(it, q.stopAt(idx))
 		if why == "" {
 			why = a.quietVersion(it) // never asks along a queue
 		}

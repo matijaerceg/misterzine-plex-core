@@ -58,12 +58,14 @@ func TestQueueResumesStoppedOccurrenceAfterPlexMarksWatched(t *testing.T) {
 
 func TestQueueManualChoicePrecedesSeasonAutoplay(t *testing.T) {
 	r := newVersionRig(t, 1000)
+	r.a.T = gfx.NewTextCache(0, nil)
 	r.a.Cfg.NoAutoplay = true
 	first, second, film := r.item(t, "ep1"), r.item(t, "ep2"), r.item(t, "film")
 	q := r.a.sessionQueue()
 	q.reset([]*plex.Item{first, second}, 0, queueMode{})
 	q.offset = 300
 	film.ViewOffset = 400
+	second.ViewOffset = 175
 	r.a.enqueueItem(film, false)
 	r.a.playSessionQueue(0)
 	if _, ok := r.a.top().(*Chooser); ok {
@@ -74,6 +76,18 @@ func TestQueueManualChoicePrecedesSeasonAutoplay(t *testing.T) {
 	}
 	if q.index != 2 || q.items[q.index] != second || q.started || q.offset != 0 {
 		t.Fatalf("implicit episode should wait for Play: index=%d started=%v offset=%d", q.index, q.started, q.offset)
+	}
+	r.a.openQueue()
+	r.a.key(input.Event{Key: input.Enter}, time.Now())
+	if ch := r.chooser(t); ch.items[ch.cur] != "Resume at 2:55" {
+		t.Fatalf("the waiting episode offered %q", ch.items[ch.cur])
+	}
+	r.a.key(input.Event{Key: input.Enter}, time.Now())
+	if _, ok := r.a.top().(*Chooser); ok {
+		r.pick(t, 1)
+	}
+	if !strings.Contains(r.logs.String(), "play Title ep2 (ep2) at 175") {
+		t.Fatalf("starting the waiting episode from Queue lost its Plex resume point:\n%s", r.logs.String())
 	}
 }
 

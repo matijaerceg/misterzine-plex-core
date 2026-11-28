@@ -78,6 +78,14 @@ func (q *watchQueue) stopAt(index int) *queueStop {
 	return q.entries[index].interrupted
 }
 
+// The queue browser and player use the same starting point for an occurrence.
+func (q *watchQueue) startOffset(index int) int {
+	if stop := q.stopAt(index); stop != nil {
+		return stop.offset
+	}
+	return startOf(q.items[index], q.origin.playlist || q.origin.shuffled || q.manuallyAdded(index))
+}
+
 // Stage a title page's Play without mutating the live queue during the
 // beta/edition chooser. A pending match moves ahead of the interrupted title.
 func (q *watchQueue) playFirst(it *plex.Item, match int, resume bool) *watchQueue {
@@ -132,6 +140,16 @@ func (a *App) enqueueItem(it *plex.Item, next bool) {
 		return
 	}
 	q := a.sessionQueue()
+	// A standalone stop is hidden from Queue. The first Add should list
+	// only the chosen film, keeping its place if it is the one just stopped.
+	if len(q.items) == 1 && !q.hasLineup() {
+		if q.firstMatch(it) == q.index {
+			q.items[q.index] = it
+			q.entries[q.index].added = true
+			return
+		}
+		q.clear()
+	}
 	at := q.firstEditable()
 	if !next {
 		// A saved playlist or shuffled show was explicitly chosen in full.

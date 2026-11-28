@@ -174,6 +174,7 @@ type listMode struct {
 	queue      []*plex.Item // View queue renders only the rows in its uploaded window
 	queueFirst int          // first visible queue row
 	fromVideo  bool         // the Down shortcut returns directly to the video
+	downHeld   bool         // ignore repeats of the Down that opened the queue
 	vals       []string     // More: each row's value, on the right
 	cur        int
 	set        int
@@ -780,6 +781,12 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 	// Information has no selectable rows. Consume arrows, including releases,
 	// before the timeline or generic list handlers can act on them.
 	if l := p.list; l != nil {
+		if l.downHeld && ev.Key == input.Down {
+			if ev.Repeat {
+				return false
+			}
+			l.downHeld = false // release or a fresh press from a press-only input
+		}
 		arrow := ev.Key == input.Left || ev.Key == input.Right
 		if l.kind == moreQueue && (arrow || ev.Key == input.JumpBack || ev.Key == input.JumpFwd) {
 			if !ev.Release {
