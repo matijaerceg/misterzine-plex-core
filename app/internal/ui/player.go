@@ -1086,6 +1086,25 @@ func (s *Session) FinalPosition() (pos, dur float64, ok bool) {
 	return s.state.Position, s.state.Duration, s.started
 }
 
+// playlistReachedEnd uses the worker's completion signal. Older workers
+// only record the final playhead, even for a clip shorter than one UI poll.
+// Without the signal or a usable duration a playlist stops.
+func (s *Session) playlistReachedEnd(status map[string]string) bool {
+	if end, ok := status["natural_end"]; ok {
+		return end == "1" && status["state"] == "ended"
+	}
+	position, err := strconv.ParseFloat(status["position"], 64)
+	if err != nil || status["seek_state"] == "seeking" {
+		return false
+	}
+	workerDuration, _ := strconv.ParseFloat(status["duration"], 64)
+	_, reportedDuration, _ := s.FinalPosition()
+	duration := playingDuration(reportedDuration, workerDuration, s.Direct())
+	// Allow timestamp rounding at the tail without treating the beginning
+	// of a short clip as its end.
+	return duration > 0 && position >= duration-min(2, duration/10)
+}
+
 // Direct reports whether the stream plays the file as stored rather than a
 // transcode. A track change or the fallback to a transcode can change it.
 // directPlay is the DirectPlay setting; nil allows it.

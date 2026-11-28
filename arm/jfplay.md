@@ -288,6 +288,7 @@ and fractional seconds use three decimal places.
 | Key | Meaning |
 |---|---|
 | `state` | `opening`, `playing`, `paused`, `ended`, or `error`. |
+| `natural_end` | `1` on successful completion after the core presents the final video and drains the audio. Playback in progress, stops, signals and errors report `0`. Older workers omit this key. |
 | `position` | Item position in seconds: base plus core STC less the one-second preroll, clamped at base. |
 | `duration` | Item duration in seconds when known, otherwise 0. |
 | `width` | Coded video width. |

@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -325,7 +326,21 @@ func (a *App) PlayAt(it *plex.Item, offset int) { a.PlayQueue(it, offset, nil, 0
 // chooser (firstVersion) calls after once the code is in or the version
 // picked and it has run; never, if the code entry or the chooser is left.
 func (a *App) PlayQueue(it *plex.Item, offset int, queue []*plex.Item, idx int, after func(last *plex.Item, finished bool)) {
-	a.playQueue(it, offset, queue, idx, after, false)
+	a.playSettled(it, offset, queue, idx, after, queueMode{}, "")
+}
+
+// PlayPlaylist starts at the selected occurrence and keeps the playlist's order
+// for Previous and Next. Shuffle changes only this playback's copy.
+func (a *App) PlayPlaylist(items []*plex.Item, index int, shuffle bool) {
+	if index < 0 || index >= len(items) {
+		return
+	}
+	if shuffle {
+		items = slices.Clone(items)
+		rand.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] })
+		index = 0
+	}
+	a.playSettled(items[index], 0, items, index, nil, queueMode{playlist: true, shuffled: shuffle}, "")
 }
 
 // Shuffle plays every episode of a show, watched or not, in a random order:
@@ -358,7 +373,7 @@ func (a *App) Shuffle(show *plex.Item, then func()) {
 			if then != nil {
 				after = func(*plex.Item, bool) { then() }
 			}
-			a.playQueue(queue[0], 0, queue, 0, after, true)
+			a.playSettled(queue[0], 0, queue, 0, after, queueMode{shuffled: true}, "")
 		}
 		a.WakeUp()
 	}()
@@ -380,22 +395,23 @@ func shuffleQueue(client *plex.Client, show string) ([]*plex.Item, error) {
 func (a *App) runsOn(shuffled bool) bool { return shuffled || !a.Cfg.NoAutoplay }
 
 // startOf is where an item reached along a queue (Prev, Next, the countdown)
-// starts: its resume point, or in a shuffle its start.
-func startOf(it *plex.Item, shuffled bool) int {
-	if shuffled {
+// starts: its resume point in a season, or the beginning in a playlist or shuffle.
+func startOf(it *plex.Item, fromStart bool) int {
+	if fromStart {
 		return 0
 	}
 	return it.ViewOffset
 }
 
-func (a *App) playQueue(it *plex.Item, offset int, queue []*plex.Item, idx int, after func(last *plex.Item, finished bool), shuffled bool) {
-	a.playSettled(it, offset, queue, idx, after, shuffled, "")
+type queueMode struct {
+	playlist bool // explicitly playing a saved lineup of movies or episodes
+	shuffled bool // the first title uses automatic media version selection
 }
 
-// playSettled is playQueue once the first item's version is settled, why
-// saying how; "" settles it first (firstVersion), which may hold the play
+// playSettled starts the queue at it, with why saying how its version was
+// chosen. An empty why settles it first (firstVersion), which may hold the play
 // for the version chooser as the beta code entry holds it.
-func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int, after func(last *plex.Item, finished bool), shuffled bool, why string) {
+func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int, after func(last *plex.Item, finished bool), mode queueMode, why string) {
 	last, finished, held := it, false, false
 	if after != nil {
 		// deferred first, so it runs last: after the theme and Home
@@ -414,7 +430,7 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 		if err := a.Player.Access(); err != nil {
 			if err == beta.ErrLocked {
 				held = true // the code entry plays it, then calls after
-				a.Push(NewBetaAccess(a, func() { a.playSettled(it, offset, queue, idx, after, shuffled, why) }))
+				a.Push(NewBetaAccess(a, func() { a.playSettled(it, offset, queue, idx, after, mode, why) }))
 			} else {
 				a.Notice, a.NoticeAt = err.Error(), time.Now()
 				a.dirty = true
@@ -424,8 +440,8 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 	}
 	if why == "" {
 		// a pick plays it, then calls after; Back plays nothing
-		if why, held = a.firstVersion(it, offset, shuffled, func(why string) {
-			a.playSettled(it, offset, queue, idx, after, shuffled, why)
+		if why, held = a.firstVersion(it, offset, mode.shuffled, func(why string) {
+			a.playSettled(it, offset, queue, idx, after, mode, why)
 		}); held {
 			return
 		}
@@ -498,6 +514,7 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 			break
 		}
 		ctl := NewPlaying(a, it, queue, idx, sess.SendUI)
+		ctl.playlist = mode.playlist
 		ctl.direct = sess.Direct
 		ctl.completedSeeks = sess.CompletedSeeks
 		ctl.streamModes = sess.StreamModes
@@ -510,18 +527,22 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 			ctl.pos = float64(it.ViewOffset)
 		}
 		ctl.starting, ctl.waitSpec = a.osd != nil, os.Getenv("PLEXCRT_WAIT_DOT")
-		next, ended := a.playLoop(sess, ctl)
+		next, cleanExit := a.playLoop(sess, ctl)
 		a.playReports = sess.ReportsDone()
+		status := readPlayerStatus(a.Player.Status)
 		finished = ctl.finished()
+		if mode.playlist {
+			finished = cleanExit && sess.playlistReachedEnd(status)
+		}
 		a.notePlayed(it, sess, finished) // at once: the server has it only after the report
 		a.refreshPlayedItem(it, a.playReports)
-		if msg := readPlayerStatus(a.Player.Status)["error"]; msg != "" {
+		if msg := status["error"]; msg != "" {
 			a.Notice = plex.Fold(strings.TrimSpace(msg))
 			a.NoticeAt = time.Now()
+			break
 		}
-		if next == 0 && ended && queue != nil && idx+1 < len(queue) && a.runsOn(shuffled) {
-			// ran to the end: count down to the next episode
-			if a.countdown(queue[idx+1]) {
+		if next == 0 && cleanExit && finished && idx+1 < len(queue) {
+			if mode.playlist || (a.runsOn(mode.shuffled) && a.countdown(queue[idx+1])) {
 				next = 1
 			}
 		}
@@ -530,7 +551,7 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 		}
 		idx += next
 		it = queue[idx]
-		offset = startOf(it, shuffled)
+		offset = startOf(it, mode.playlist || mode.shuffled)
 		a.startingVersion(it, a.quietVersion(it)) // never asks along a queue
 	}
 	a.Starting = time.Time{}
@@ -579,7 +600,7 @@ func updateOverlay(osd OSD, fn func()) {
 // playLoop runs one playback: the wait dot until the picture is up, then
 // keys go to the overlay controller, which brings the dot back whenever
 // the frames stop. Returns the controller's Next (+1/-1 for the queue, 0
-// to stop) and whether the stream ran to its end.
+// to stop) and whether the worker exited cleanly without a UI stop.
 func (a *App) playLoop(sess *Session, ctl *Playing) (int, bool) {
 	// The overlay is drawn once per field, right after the core's field
 	// counter moves, and at once after a key. The dot and focus bar are
@@ -638,8 +659,10 @@ func (a *App) playLoop(sess *Session, ctl *Playing) (int, bool) {
 					a.osd.Bar(0, 0, 0, 0, 0, false)
 				})
 			}
-			ended := !stopped && ctl.finished()
-			return ctl.Next, ended
+			if err != nil {
+				return 0, false
+			}
+			return ctl.Next, !stopped
 		case ev, ok := <-events:
 			if !ok {
 				events = nil
@@ -852,8 +875,7 @@ func (a *App) knownSections(secs []plex.Section) {
 	}
 }
 
-// Menu opens the drawer over the home screen: Home, the libraries, Options,
-// Exit, Patreon.
+// Menu opens the navigation drawer over the home screen.
 func (a *App) Menu() {
 	if a.Plex == nil {
 		return // signing in: nothing to list
@@ -867,7 +889,11 @@ func (a *App) Menu() {
 // menuItems lists the drawer's entries, with the one to open on: the
 // library opened last, Home when there is none or it is hidden.
 func (a *App) menuItems() ([]*plex.Item, int) {
-	items := []*plex.Item{{Title: "Home", Type: "home"}, {Title: "Search", Type: "search"}}
+	items := []*plex.Item{
+		{Title: "Home", Type: "home"},
+		{Title: "Search", Type: "search"},
+		{Title: "Playlists", Type: "playlists"},
+	}
 	for _, s := range a.libraries() {
 		items = append(items, &plex.Item{RatingKey: s.Key, Title: s.Title, Type: "section", Key: s.Key})
 	}
@@ -890,6 +916,8 @@ func (a *App) MenuPick(d *Drawer, it *plex.Item) {
 		d.Close(nil)
 	case "search":
 		d.Close(func() { a.Push(NewSearch(a)) })
+	case "playlists":
+		d.Close(a.OpenPlaylists)
 	case "options":
 		a.Push(NewOptions(a))
 	case "patreon":

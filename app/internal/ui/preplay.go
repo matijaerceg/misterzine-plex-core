@@ -142,7 +142,7 @@ func (p *Preplay) Key(ev input.Event, now time.Time) {
 					p.periodic.reset()
 					p.rebuild()
 					p.app.afterReports(func() { p.cw.refetch(p.app) })
-				}, false, "chapter selection")
+				}, queueMode{}, "chapter selection")
 			})
 		case a == RemoveContinue:
 			p.app.removeContinue(p.item, &p.cw, p.rebuild)

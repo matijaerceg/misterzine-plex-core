@@ -21,10 +21,10 @@ const (
 // isDirect reports whether the stream is the file itself (no transcode).
 func (p *Playing) isDirect() bool { return p.direct != nil && p.direct() }
 
-// autoplayMatters reports whether the playback is an episode, or has a next
-// item in its queue: only then is there something to run on to.
+// autoplayMatters controls the episode autoplay setting in More. Choosing
+// to play a saved playlist runs through it regardless of that setting.
 func (p *Playing) autoplayMatters() bool {
-	return p.item.Type == "episode" || (p.queue != nil && p.idx+1 < len(p.queue))
+	return !p.playlist && (p.item.Type == "episode" || p.idx+1 < len(p.queue))
 }
 
 func onOff(on bool) string {

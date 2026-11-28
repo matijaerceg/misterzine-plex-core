@@ -6,8 +6,8 @@ import (
 	"plexcrt/internal/plex"
 )
 
-// LibraryHidden reports whether a library is left off Home, the menu and
-// search (Options > Libraries).
+// LibraryHidden reports whether a library is hidden in the browser,
+// including Home, search and playlist contents (Options > Libraries).
 func (c *Config) LibraryHidden(key string) bool {
 	return c != nil && slices.Contains(c.HiddenLibraries, key)
 }

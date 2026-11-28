@@ -258,7 +258,7 @@ func TestQueueMatchesTheShowsVersion(t *testing.T) {
 		t.Fatalf("next episode %q on %q", why, next.VersionID)
 	}
 	r.a.startingVersion(next, why)
-	r.a.playSettled(next, 0, nil, 0, nil, false, why)
+	r.a.playSettled(next, 0, nil, 0, nil, queueMode{}, why)
 	if _, ok := r.a.top().(*Chooser); ok || !sameParts(r.playedParts(), "pep1-13", "pep2-13") {
 		t.Fatalf("played %v (top %T), want both episodes' 480p unasked", r.playedParts(), r.a.top())
 	}
@@ -272,7 +272,7 @@ func TestQueueMatchesTheShowsVersion(t *testing.T) {
 func TestShuffleNeverAsks(t *testing.T) {
 	r := newVersionRig(t, 300)
 	eps := r.listing(t)
-	r.a.playQueue(eps[0], 0, eps, 0, nil, true)
+	r.a.playSettled(eps[0], 0, eps, 0, nil, queueMode{shuffled: true}, "")
 	if _, ok := r.a.top().(*Chooser); ok {
 		t.Fatal("a shuffle asked")
 	}

@@ -39,7 +39,7 @@ primary account. Automatic sign-in uses the saved server connection at startup.
 - Home shows **Continue Watching** and a **Recently Added** row for each
   library, ending in a **See all** tile that opens the library newest first. A
   library hidden in Options has no row.
-- The menu lists Home, Search, the movie and TV libraries, Options, Exit to
+- The menu lists Home, Search, Playlists, the movie and TV libraries, Options, Exit to
   MiSTer menu and Patreon. A long list of libraries scrolls, and the menu opens
   on the library visited last. Patreon says what a MisterZine code unlocks for
   good and holds **Beta access**; once a code has been entered, or on an
@@ -81,6 +81,14 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   hidden libraries. Right from the keyboard's last column, or **Results**,
   moves to the list; Left returns. With nothing typed the list holds the
   recent searches. Back clears the query, then leaves.
+- **Playlists** opens the current Plex user's saved video playlists on the
+  selected server. Open one to see its movies and episodes in Plex order.
+  Choose **Play all**, **Shuffle**, or press OK on a title to play from there.
+  Each title starts at the beginning. **Prev** and **Next** follow the
+  playing order. At the end of a title the next one starts without the episode
+  countdown, even with **Autoplay next episode** off. Stopping returns to the
+  playlist. Shuffling lasts for that playback session. The 4:3 and hidden
+  library settings apply to the titles shown and played.
 - A movie's page holds **Play** (or **Resume from** and **Play from the
   start**), **Mark watched** or **Mark unwatched**, **Audio** when there is
   more than one track, **Chapters** when available, and **Subtitles** when there are any. When the summary

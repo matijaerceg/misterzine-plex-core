@@ -145,6 +145,7 @@ struct player {
     int swr_rate;
     struct reader rd;
     int fifo_fd, paused, opened, saw_idr, input_done, reader_joined;
+    int natural_end;           /* the decoder finished presenting and the last audio sample drained */
     int video_done;            /* the demuxer is done and no video is queued: audio no longer paces to video (audio_record_due) */
     int end_logged;            /* the end-of-input line was written for this stream */
     int core_owned;
@@ -1597,6 +1598,8 @@ static void write_status(struct player *p, int force)
     FILE *f = fopen(tmp, "w");
     if (!f) return;
     fprintf(f, "state=%s\n", state);
+    fprintf(f, "natural_end=%d\n", p->natural_end && !caught_signal &&
+            !atomic_load(&p->stop) && !atomic_load(&p->exit_code));
     fprintf(f, "position=%.3f\n", position);
     fprintf(f, "duration=%.3f\n", duration);
     fprintf(f, "width=%d\n", vs ? vs->codecpar->width : 0);
@@ -2372,6 +2375,7 @@ int main(int argc, char **argv)
                 fail(&p, EX_STREAM, "end-of-input drain failed: %s", e);
                 break;
             }
+            p.natural_end = 1;
             p.state = STATE_ENDED;
             break;
         }

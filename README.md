@@ -59,7 +59,8 @@ does to your library or your MiSTer.
 - Plex sign-in through [plex.tv/link](https://plex.tv/link), Plex Home
   profiles with their PINs, and a choice of server.
 - Home rows, library browsing by name, date added, release date, folders and
-  collections, search with an on-screen keyboard, and resume positions and
+  collections, playback and shuffle of saved Plex video playlists, search
+  with an on-screen keyboard, and resume positions and
   watched marks kept in step with Plex.
 - Direct streaming of files the decoder supports; the server transcodes the
   rest. H.264 High/Main video up to 1280x720, with a video bitrate cap from
