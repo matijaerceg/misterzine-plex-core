@@ -94,6 +94,7 @@ func (a *App) forEachItem(id string, fn func(*plex.Item)) {
 	for _, s := range a.stack {
 		walk(s)
 	}
+	each(a.sessionQueue().items)
 	if a.seasonData != nil {
 		each(a.seasonData.eps)
 	}

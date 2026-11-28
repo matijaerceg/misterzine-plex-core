@@ -68,6 +68,8 @@ does to your library or your MiSTer.
   limited to lower widths; see [playback details](docs/PLAYBACK.md).
 - Pause, seeking, audio and subtitle track choice, skip intro and credits,
   autoplay and shuffle, with Standard, Icons or VCR-style playback controls.
+- A play queue for movies and episodes. Add a title to watch next, change
+  the order, or stop to browse and resume the queue where you left off.
 - Optional supporter chapter navigation and a six-scene browser, with Plex chapter thumbnails
   when available.
 - Plain text subtitles drawn by the app in three sizes, without a transcode;

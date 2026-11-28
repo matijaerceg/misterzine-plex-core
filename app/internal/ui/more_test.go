@@ -4,15 +4,118 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"plexcrt/internal/access"
 	"plexcrt/internal/input"
 	"plexcrt/internal/plex"
 	"plexcrt/internal/ring"
 )
+
+func TestQueueTitleAndPlayingTickFitInBothListStyles(t *testing.T) {
+	for _, look := range []string{"", "vcr"} {
+		t.Run("look="+look, func(t *testing.T) {
+			a := betaTestApp(t)
+			a.access = access.PlaybackTheme.Since
+			a.Cfg.PlaybackLook = look
+			p := playingCrop(a, 1.33)
+			long := &plex.Item{Type: "movie", Title: strings.Repeat("Wide ", 50)}
+			p.list = &listMode{kind: moreQueue, hint: "Playing 1000000000 of 1500000000",
+				queue: []*plex.Item{long, long}, set: 1}
+			p.painter = newPainter()
+			osd := &uploadOSD{}
+			defer func() { p.painter.close(osd); p.painter.waitClosed() }()
+			p.uploadList(osd)
+			done := make(chan struct{})
+			p.painter.do(func() { close(done) })
+			<-done
+
+			c := osd.got
+			hasInk := func(left, right, top, bottom int) bool {
+				for y := top; y < bottom; y++ {
+					for x := left; x < right; x++ {
+						pos := (y*c.W + x) * 4
+						if !slices.Equal(c.Pix[pos:pos+3], c.Pix[:3]) {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			if !hasInk(p.menuX(), c.W-OsdListPad, 0, OsdListTop) || hasInk(c.W-OsdListPad+2, c.W, 0, OsdListTop) {
+				t.Fatal("the queue heading was missing or painted into the right margin")
+			}
+			tickX := c.W - 38
+			row2 := OsdListTop + OsdListRowH
+			if hasInk(tickX, c.W, OsdListTop, row2) || !hasInk(tickX, c.W, row2, row2+OsdListRowH) {
+				t.Fatal("a long title covered the tick area or the current entry lost its tick")
+			}
+		})
+	}
+}
+
+func TestViewQueueMarksCurrentAndJumpsToOccurrence(t *testing.T) {
+	p := playingCrop(cropApp(t), 1.33)
+	p.openMore()
+	if slices.Contains(p.list.items, moreQueue) {
+		t.Fatal("ordinary single-title play offered a queue")
+	}
+	// Every occurrence is the same episode. Only the selected row identifies
+	// the intended destination.
+	ep := &plex.Item{Type: "episode", Parent: 2, Index: 3, Title: "Arrival", GrandTitle: "Series"}
+	p.queue = make([]*plex.Item, 1000)
+	for i := range p.queue {
+		p.queue[i] = ep
+	}
+	p.idx = 525
+	p.send = func(cmd string) { t.Fatalf("browsing queue sent %q", cmd) }
+	moreRow(t, p, moreQueue)
+	pressPlay(p, input.Enter)
+	l := p.list
+	if l.cur != p.idx || l.set != p.idx || l.rowTitle(p.idx) != "526. S2E3  Arrival - Series" {
+		t.Fatalf("opened on row %d, current %d, label %q", l.cur, l.set, l.rowTitle(p.idx))
+	}
+	first, end := l.uploadRange(l.at, OsdListH)
+	if first >= p.idx || end <= p.idx+1 || end-first > OsdListH/l.rowH()+2 {
+		t.Fatalf("opening window covers rows [%d,%d), current %d", first, end, p.idx)
+	}
+	pressPlay(p, input.JumpFwd)
+	if l.cur <= p.idx+1 || l.set != p.idx {
+		t.Fatalf("paging moved from %d to %d, current mark %d", p.idx, l.cur, l.set)
+	}
+	if p.Key(input.Event{Key: input.JumpFwd, Release: true}, time.Now()) ||
+		p.Key(input.Event{Key: input.Back}, time.Now()) || p.list.kind != "More" || p.list.items[p.list.cur] != moreQueue || p.Next != 0 {
+		t.Fatal("Back from queue should return to its More row and keep playing")
+	}
+	pressPlay(p, input.Enter)
+	if p.Key(input.Event{Key: input.Enter}, time.Now()) || p.Next != 0 || p.list.kind != "More" {
+		t.Fatal("choosing the current occurrence restarted or stopped playback")
+	}
+	pressPlay(p, input.Enter, input.Left)
+	want := p.list.cur - p.idx
+	if want >= -1 || !p.Key(input.Event{Key: input.Enter}, time.Now()) || p.Next != want {
+		t.Fatalf("chose a previous page: delta %d, want %d", p.Next, want)
+	}
+}
+
+func TestViewQueueWrapsImmediately(t *testing.T) {
+	p := playingCrop(cropApp(t), 1.33)
+	p.queue = make([]*plex.Item, 3000)
+	moreRow(t, p, moreQueue)
+	pressPlay(p, input.Enter, input.Up)
+	l := p.list
+	if l.cur != 2999 || l.at != l.to || l.at < l.height()-OsdListH-l.rowH() {
+		t.Fatalf("wrapped to row %d with window %d, target %d", l.cur, l.at, l.to)
+	}
+	pressPlay(p, input.Down)
+	if l.cur != 0 || l.at != 0 {
+		t.Fatalf("wrapped back to row %d with window %d", l.cur, l.at)
+	}
+}
 
 func moreRow(t *testing.T, p *Playing, row string) {
 	t.Helper()

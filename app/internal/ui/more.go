@@ -12,6 +12,7 @@ import (
 // settings that are the app's own (Options shows them too) and a read-only
 // page of what is playing.
 const (
+	moreQueue    = "View queue"
 	moreAutoplay = "Autoplay next"
 	moreDirect   = "Direct play"
 	moreBitrate  = "Video bitrate"
@@ -47,6 +48,10 @@ func (p *Playing) bitrateValue(i int) string {
 // moreRows appends the new rows to More's; step is the Video bitrate step
 // picked and not yet applied (-1 for the one saved).
 func (p *Playing) moreRows(items, vals []string, step int) ([]string, []string) {
+	if len(p.queue) > 0 {
+		items = append(items, moreQueue)
+		vals = append(vals, itoa(p.idx+1)+" / "+itoa(len(p.queue)))
+	}
 	if p.app.chaptersEnabled() && len(p.item.Chapters) > 0 {
 		items = append(items, chaptersLabel)
 		vals = append(vals, itoa(len(p.item.Chapters)))

@@ -1,12 +1,38 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"plexcrt/internal/input"
 	"plexcrt/internal/plex"
 )
+
+func TestSkipLabelsFollowTheDestinationInMixedQueues(t *testing.T) {
+	p := &Playing{app: cropApp(t), visible: true, idx: 1,
+		queue: []*plex.Item{{Type: "movie"}, {Type: "episode"}, {Type: "episode"}}}
+	for _, explicitNext := range []bool{false, true} {
+		p.playlist = explicitNext
+		for _, tc := range []struct {
+			button string
+			dir    int
+			want   string
+		}{{"Prev", -1, "Previous title"}, {"Next", 1, "Next episode"}} {
+			p.focus = slices.Index(p.playbackButtons(), tc.button)
+			if got := p.queueSkipLabel(tc.dir); got != tc.want {
+				t.Errorf("hold %s with explicit next %t: %q, want %q", tc.button, explicitNext, got, tc.want)
+			}
+			if got := p.panelCaption(false); got != tc.want {
+				t.Errorf("focus %s with explicit next %t: %q, want %q", tc.button, explicitNext, got, tc.want)
+			}
+		}
+	}
+	p.idx = len(p.queue) - 1
+	if got := p.panelCaption(false); got != "" {
+		t.Errorf("disabled Next named a destination: %q", got)
+	}
+}
 
 // episodePlaying is a playback of the middle episode of a queue of three,
 // the picture up and nothing on the overlay.

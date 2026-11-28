@@ -93,6 +93,7 @@ func (p *Preplay) rebuild() {
 	} else {
 		p.actions = append(p.actions, "Mark watched")
 	}
+	p.actions = append(p.actions, queueAction)
 	if p.app.chaptersEnabled() && len(it.Chapters) > 0 {
 		p.actions = append(p.actions, chaptersLabel)
 	}
@@ -136,6 +137,10 @@ func (p *Preplay) Key(ev input.Event, now time.Time) {
 		}
 		a := p.actions[p.cur]
 		switch {
+		case a == queueAction:
+			if !ev.Repeat {
+				p.app.chooseEnqueue(p.item)
+			}
 		case a == chaptersLabel:
 			p.app.browseChapters(p.item, func(offset int) {
 				p.app.playSettled(p.item, offset, nil, 0, func(*plex.Item, bool) {

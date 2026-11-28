@@ -247,6 +247,7 @@ func (s *Season) rebuild() {
 	} else {
 		s.actions = append(s.actions, "Mark watched")
 	}
+	s.actions = append(s.actions, queueAction)
 	if len(it.Audio) > 1 {
 		// Audio and chapters both come from the focused episode's full record.
 		s.actions = append(s.actions, streamLabel("Audio", it.Audio))
@@ -484,6 +485,10 @@ func (s *Season) toShow() {
 
 func (s *Season) do(a string) {
 	it := s.focused()
+	if a == queueAction {
+		s.app.chooseEnqueue(it)
+		return
+	}
 	if a == RemoveContinue {
 		if it != nil {
 			s.app.removeContinue(it, &s.cw, func() {
