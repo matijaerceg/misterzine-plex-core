@@ -162,9 +162,25 @@ func TestDownOpensQueueFromVideoAndReturnsThere(t *testing.T) {
 				if p.list == nil || !p.list.fromVideo || p.list.cur != p.idx {
 					t.Fatal("Down on video did not open the queue on the current item")
 				}
+				now = now.Add(450 * time.Millisecond)
+				p.Key(input.Event{Key: input.Down, Repeat: true}, now)
+				if p.list.cur != p.idx {
+					t.Fatal("holding the shortcut moved focus away from the playing title")
+				}
+				p.Key(input.Event{Key: input.Down, Release: true}, now)
 				if p.Key(input.Event{Key: closeKey}, now) || p.visible || p.list != nil || p.Next != 0 {
 					t.Fatalf("%v on current row did not return to video", closeKey)
 				}
+			}
+			p.Key(input.Event{Key: input.Down}, now)
+			p.Key(input.Event{Key: input.Down, Release: true}, now)
+			p.Key(input.Event{Key: input.Down}, now)
+			if p.list.cur != 1 {
+				t.Fatal("a fresh Down in the queue did not select the next title")
+			}
+			p.Key(input.Event{Key: input.Down, Repeat: true}, now.Add(450*time.Millisecond))
+			if p.list.cur != 0 {
+				t.Fatal("holding a fresh Down did not keep scrolling")
 			}
 		})
 	}

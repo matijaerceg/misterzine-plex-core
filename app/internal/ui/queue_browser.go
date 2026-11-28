@@ -133,10 +133,10 @@ func (s *queueBrowser) Key(ev input.Event, now time.Time) {
 		return
 	}
 	play := "Play from here"
-	if at == q.index && !showStartQueue(q) {
+	if offset := q.startOffset(at); offset > 0 {
+		play = "Resume at " + clock(offset)
+	} else if at == q.index && !showStartQueue(q) {
 		play = "Start queue"
-	} else if stop := q.stopAt(at); stop != nil && stop.offset > 0 {
-		play = "Resume at " + clock(stop.offset)
 	}
 	actions := []string{play}
 	if at > firstPending {
@@ -197,8 +197,8 @@ func (s *queueBrowser) Draw(c *gfx.Canvas, now time.Time) bool {
 				col = gfx.GreyLo
 			}
 			state := ""
-			if stop := q.stopAt(row); stop != nil && stop.offset > 0 {
-				state = "Resume " + clock(stop.offset)
+			if offset := q.startOffset(row); offset > 0 {
+				state = "Resume " + clock(offset)
 			} else if row == q.index {
 				state = "Start here"
 				if head == 1 {
@@ -222,7 +222,7 @@ func (s *queueBrowser) Draw(c *gfx.Canvas, now time.Time) bool {
 		hint := "OK for actions"
 		if s.cur < q.firstEditable() {
 			hint = "OK to play from here"
-			if s.cur == q.index && q.offset > 0 {
+			if s.cur == q.index && q.startOffset(s.cur) > 0 {
 				hint = "OK to resume queue"
 			}
 		}

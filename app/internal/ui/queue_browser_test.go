@@ -146,6 +146,49 @@ func TestDetailReturnsToAddAfterClearingAndHidesOrdinarySoloPlay(t *testing.T) {
 	}
 }
 
+func TestFirstAddAfterStoppingStandaloneMovie(t *testing.T) {
+	for _, sameMovie := range []bool{false, true} {
+		name := "another movie starts a fresh queue"
+		if sameMovie {
+			name = "the same movie keeps its place once"
+		}
+		t.Run(name, func(t *testing.T) {
+			a := betaTestApp(t)
+			a.Plex = &plex.Client{}
+			stopped := &plex.Item{Type: "movie", RatingKey: "last", Title: "Last night"}
+			q := a.sessionQueue()
+			q.reset([]*plex.Item{stopped}, 0, queueMode{})
+			q.offset, q.versionID = 375, "evening-edition"
+			selected := &plex.Item{Type: "movie", RatingKey: "tonight", Title: "Tonight"}
+			if sameMovie {
+				refreshed := *stopped
+				selected = &refreshed
+			}
+			p := &Preplay{app: a, item: selected}
+			p.rebuild()
+			a.Push(p)
+			p.cur = slices.Index(p.actions, addToQueue)
+			if p.cur < 0 {
+				t.Fatal("missing first Add to queue action")
+			}
+			pressOK := func() { a.key(input.Event{Key: input.Enter}, time.Now()) }
+			pressOK() // Add to queue
+			pressOK() // View queue
+			screen, ok := a.top().(*queueBrowser)
+			if !ok || !slices.Equal(q.items, []*plex.Item{selected}) || !q.manuallyAdded(0) {
+				t.Fatalf("expected only the chosen film in the queue, got %d entries", len(q.items))
+			}
+			if sameMovie {
+				if screen.cur != 0 || !q.started || q.offset != 375 || q.versionID != "evening-edition" {
+					t.Fatal("adding the stopped film lost its resume position or edition")
+				}
+			} else if screen.cur != -1 || q.started || q.offset != 0 || q.versionID != "" {
+				t.Fatal("the new queue inherited the previous film's position")
+			}
+		})
+	}
+}
+
 func TestQueueBrowserEditsUpcomingAndConfirmsClear(t *testing.T) {
 	a := betaTestApp(t)
 	a.Plex = plex.New("", "", "", "test-device")
