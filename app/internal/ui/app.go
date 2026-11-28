@@ -272,7 +272,7 @@ func (a *App) Open(it *plex.Item, direct bool) {
 		return
 	}
 	if it.Type == "movie" && direct {
-		a.PlayAt(it, it.ViewOffset)
+		a.PlayAt(it, a.detailResumeOffset(it))
 		return
 	}
 	switch it.Type {
@@ -315,6 +315,20 @@ func (a *App) preparedPager(path string, q url.Values, filter func(*plex.Item) b
 // offset equals the item's, the start when 0) and refreshes it afterwards.
 func (a *App) PlayAt(it *plex.Item, offset int) { a.PlayQueue(it, offset, nil, 0, nil) }
 
+// The current occurrence can have a stop point even after Plex marks the
+// title watched, or when its rating key occurs twice in the same playlist.
+func (a *App) detailResumeOffset(it *plex.Item) int {
+	q := a.sessionQueue()
+	if q.deliberate() {
+		if match := q.firstMatch(it); match >= 0 {
+			if stop := q.stopAt(match); stop != nil {
+				return stop.offset
+			}
+		}
+	}
+	return it.ViewOffset
+}
+
 // PlayQueue is PlayAt with the items around it (a season's episodes), so
 // the overlay's Prev and Next can move along them. The screen cuts to
 // black at once, with the title, the bar and the times on the overlay
@@ -333,6 +347,10 @@ func (a *App) PlayQueue(it *plex.Item, offset int, queue []*plex.Item, idx int, 
 // PlayPlaylist starts at the selected occurrence and keeps the playlist's order
 // for Previous and Next. Shuffle changes only this playback's copy.
 func (a *App) PlayPlaylist(items []*plex.Item, index int, shuffle bool) {
+	a.playSavedPlaylist("", items, index, shuffle)
+}
+
+func (a *App) playSavedPlaylist(id string, items []*plex.Item, index int, shuffle bool) {
 	if index < 0 || index >= len(items) {
 		return
 	}
@@ -341,7 +359,7 @@ func (a *App) PlayPlaylist(items []*plex.Item, index int, shuffle bool) {
 		rand.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] })
 		index = 0
 	}
-	a.playSettled(items[index], 0, items, index, nil, queueMode{playlist: true, shuffled: shuffle}, "")
+	a.playSettled(items[index], 0, items, index, nil, queueMode{playlist: true, shuffled: shuffle, playlistKey: id}, "")
 }
 
 // Shuffle plays every episode of a show, watched or not, in a random order:
@@ -405,8 +423,9 @@ func startOf(it *plex.Item, fromStart bool) int {
 }
 
 type queueMode struct {
-	playlist bool // explicitly playing a saved lineup of movies or episodes
-	shuffled bool // the first title uses automatic media version selection
+	playlist    bool   // explicitly playing a saved lineup of movies or episodes
+	shuffled    bool   // the first title uses automatic media version selection
+	playlistKey string // Plex identity of the saved playlist this queue came from
 }
 
 // playSettled starts the queue at it, with why saying how its version was
@@ -422,10 +441,43 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 		queue = slices.Clone(queue)
 		queue[idx] = it
 	}
-	// A pending new lineup must not displace the active queue if the viewer
-	// backs out of the version chooser or beta access screen.
-	pending := &watchQueue{items: queue, origin: mode}
-	a.playWatchQueue(pending, idx, offset, after, why)
+	client := a.Plex
+	active := a.sessionQueue()
+	replace := func() {
+		pending := &watchQueue{client: client}
+		pending.reset(queue, idx, mode)
+		a.playWatchQueue(pending, idx, offset, after, why, mode.shuffled)
+	}
+	if !active.deliberate() {
+		replace()
+		return
+	}
+	fullLineup := mode.playlist || mode.shuffled
+	match := active.firstMatch(it)
+	keep := func() {
+		pending := active.playFirst(it, match, offset > 0 && why == "")
+		a.playWatchQueue(pending, pending.index, offset, after, why, false)
+	}
+	if !fullLineup && match == active.index {
+		keep()
+		return
+	}
+	choices := []string{"Play now and keep queue", "Replace queue"}
+	if fullLineup {
+		choices = []string{"Keep current queue", "Replace queue and play"}
+	}
+	a.Push(NewChooser(a, a.top(), "Keep your queue?", choices, -1, func(choice int) {
+		if a.Plex != client {
+			return
+		}
+		if choice == 1 {
+			replace()
+			return
+		}
+		if !fullLineup {
+			keep()
+		}
+	}))
 }
 
 func (a *App) playSessionQueue(idx int) {
@@ -434,18 +486,26 @@ func (a *App) playSessionQueue(idx int) {
 		return
 	}
 	offset := 0
-	if q.started && idx == q.index {
-		offset = q.offset
+	if stop := q.stopAt(idx); stop != nil {
+		offset = stop.offset
 	}
-	a.playWatchQueue(q, idx, offset, nil, "")
+	a.playWatchQueue(q, idx, offset, nil, "", q.origin.shuffled)
 }
 
-func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *plex.Item, finished bool), why string) {
+func (a *App) restoreQueueVersion(it *plex.Item, stop *queueStop) string {
+	if stop == nil || stop.versionID == "" || plex.VersionIndex(it.Versions, stop.versionID) < 0 {
+		return ""
+	}
+	a.useVersion(it, stop.versionID)
+	return "queue resume"
+}
+
+func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *plex.Item, finished bool), why string, autoVersion bool) {
 	it := q.items[idx]
 	client := a.Plex
 	continuePlay := func(why string) {
 		if a.Plex == client && idx < len(q.items) && q.items[idx] == it {
-			a.playWatchQueue(q, idx, offset, after, why)
+			a.playWatchQueue(q, idx, offset, after, why, autoVersion)
 		}
 	}
 	last, finished, held := it, false, false
@@ -474,13 +534,12 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 			return
 		}
 	}
-	if why == "" && q.started && idx == q.index && q.versionID != "" && plex.VersionIndex(it.Versions, q.versionID) >= 0 {
-		a.useVersion(it, q.versionID)
-		why = "queue resume"
+	if why == "" {
+		why = a.restoreQueueVersion(it, q.stopAt(idx))
 	}
 	if why == "" {
 		// a pick plays it, then calls after; Back plays nothing
-		if why, held = a.firstVersion(it, offset, q.origin.shuffled, continuePlay); held {
+		if why, held = a.firstVersion(it, offset, autoVersion, continuePlay); held {
 			return
 		}
 	}
@@ -536,7 +595,7 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 	a.crop = a.Cfg.Crop.valid()
 	active := a.sessionQueue()
 	if active != q {
-		active.reset(q.items, idx, q.origin)
+		*active = *q
 		q = active
 	}
 	if offset < 0 {
@@ -546,6 +605,7 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 		last, finished = it, false
 		q.index, q.offset, q.started = idx, offset, true
 		q.versionID = it.VersionID
+		q.entries[idx].interrupted = nil // the active stop now owns this occurrence
 		a.Log.Printf("play %s (%s) at %d", it.Title, it.RatingKey, offset)
 		a.Starting = time.Now()
 		a.blank()
@@ -561,8 +621,9 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 			a.Notice, a.NoticeAt = err.Error(), time.Now()
 			break
 		}
-		ctl := NewPlaying(a, it, q.items, idx, sess.SendUI)
-		ctl.playlist = q.origin.playlist || q.manuallyAdded(idx+1)
+		ctl := NewPlaying(a, it, q.playbackItems(), idx, sess.SendUI)
+		nextChosen := q.origin.playlist || idx+1 < len(q.entries) && q.entries[idx+1].chosen()
+		ctl.playlist = nextChosen
 		ctl.direct = sess.Direct
 		ctl.completedSeeks = sess.CompletedSeeks
 		ctl.streamModes = sess.StreamModes
@@ -598,8 +659,7 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 				q.clear()
 				break
 			}
-			if !q.origin.playlist && !q.manuallyAdded(idx+1) &&
-				(!a.runsOn(q.origin.shuffled) || !a.countdown(q.items[idx+1])) {
+			if !nextChosen && (!a.runsOn(q.origin.shuffled) || !a.countdown(q.items[idx+1])) {
 				q.index, q.offset, q.started = idx+1, 0, false
 				q.versionID = ""
 				break
@@ -612,7 +672,15 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 		idx += next
 		it = q.items[idx]
 		offset = startOf(it, q.origin.playlist || q.origin.shuffled || q.manuallyAdded(idx))
-		a.startingVersion(it, a.quietVersion(it)) // never asks along a queue
+		stop := q.stopAt(idx)
+		if stop != nil {
+			offset = stop.offset
+		}
+		why = a.restoreQueueVersion(it, stop)
+		if why == "" {
+			why = a.quietVersion(it) // never asks along a queue
+		}
+		a.startingVersion(it, why)
 	}
 	a.Starting = time.Time{}
 	a.dirty = true
@@ -954,7 +1022,7 @@ func (a *App) menuItems() ([]*plex.Item, int) {
 		{Title: "Search", Type: "search"},
 		{Title: "Playlists", Type: "playlists"},
 	}
-	if len(a.sessionQueue().items) > 0 {
+	if a.sessionQueue().hasLineup() {
 		items = append(items, &plex.Item{Title: "Queue", Type: "queue"})
 	}
 	for _, s := range a.libraries() {

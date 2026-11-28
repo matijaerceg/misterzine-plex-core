@@ -78,7 +78,7 @@ func TestWatchRefreshPreservesListAndDetails(t *testing.T) {
 func TestPreplayRefreshPreservesAction(t *testing.T) {
 	p := &Preplay{app: &App{}, item: &plex.Item{RatingKey: "movie"}}
 	p.rebuild()
-	p.cur = 1 // Mark watched, before Resume inserts an extra action.
+	p.cur = slices.Index(p.actions, "Mark watched")
 	p.periodic.pending = make(chan viewResult, 1)
 	p.periodic.pending <- viewResult{items: []*plex.Item{{RatingKey: "movie", ViewOffset: 90, ViewCount: 1}}}
 	p.pollRefresh(time.Now())

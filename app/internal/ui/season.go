@@ -237,17 +237,17 @@ func (s *Season) rebuild() {
 		return
 	}
 	s.wantTracks(time.Now())
-	if it.ViewOffset > 0 {
-		s.actions = append(s.actions, "Resume "+clock(it.ViewOffset), "From start")
+	if offset := s.app.detailResumeOffset(it); offset > 0 {
+		s.actions = append(s.actions, "Resume "+clock(offset), "From start")
 	} else {
 		s.actions = append(s.actions, "Play")
 	}
+	s.actions = s.app.queueActions(s.actions)
 	if it.ViewCount > 0 {
 		s.actions = append(s.actions, "Mark unwatched")
 	} else {
 		s.actions = append(s.actions, "Mark watched")
 	}
-	s.actions = append(s.actions, queueAction)
 	if len(it.Audio) > 1 {
 		// Audio and chapters both come from the focused episode's full record.
 		s.actions = append(s.actions, streamLabel("Audio", it.Audio))
@@ -376,6 +376,9 @@ func (s *Season) scrollTarget() int {
 
 // Key handles one input event.
 func (s *Season) Key(ev input.Event, now time.Time) {
+	if ev.Key == input.Enter && ev.Repeat {
+		return
+	}
 	if ev.Release {
 		s.colX.Settle(now)
 		s.moved = time.Time{} // the cursor rests: the episode's tracks are wanted
@@ -483,10 +486,20 @@ func (s *Season) toShow() {
 	}
 }
 
+func (s *Season) queueChanged() {
+	s.rebuild()
+	s.act = queueFocus(s.actions)
+	s.keepActVisible(time.Now())
+}
+
 func (s *Season) do(a string) {
 	it := s.focused()
-	if a == queueAction {
-		s.app.chooseEnqueue(it)
+	if a == queueAction || a == addToQueue {
+		s.app.chooseEnqueue(it, s.queueChanged)
+		return
+	}
+	if a == viewQueueAction {
+		s.app.openQueueFrom(s.queueChanged)
 		return
 	}
 	if a == RemoveContinue {
@@ -535,7 +548,7 @@ func (s *Season) do(a string) {
 		})
 		return
 	case strings.HasPrefix(a, "Resume"):
-		s.app.PlayQueue(it, it.ViewOffset, s.eps, s.cur, played)
+		s.app.PlayQueue(it, s.app.detailResumeOffset(it), s.eps, s.cur, played)
 		return
 	case a == "Play" || a == "From start":
 		s.app.PlayQueue(it, 0, s.eps, s.cur, played)

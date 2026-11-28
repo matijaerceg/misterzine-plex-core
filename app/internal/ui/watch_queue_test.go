@@ -70,3 +70,54 @@ func TestWatchQueueAfterCountdownAndClientChange(t *testing.T) {
 		t.Fatal("a new profile or server inherited a previous client's queue")
 	}
 }
+
+func TestInterruptedOccurrenceFollowsQueueEdits(t *testing.T) {
+	a := &App{Plex: &plex.Client{}}
+	q := a.sessionQueue()
+	one := &plex.Item{Type: "episode", RatingKey: "one"}
+	two := &plex.Item{Type: "episode", RatingKey: "two"}
+	pick := &plex.Item{Type: "movie", RatingKey: "film"}
+	q.reset([]*plex.Item{one, two}, 0, queueMode{})
+	q.offset, q.versionID = 123, "first edition"
+	a.enqueueItem(pick, false)
+	draft := q.playFirst(two, q.firstMatch(two), false)
+	if !slices.Equal(q.items, []*plex.Item{one, pick, two}) || q.stopAt(0).offset != 123 || q.entries[0].interrupted != nil {
+		t.Fatal("a draft for an unconfirmed Play changed the live queue")
+	}
+	if !slices.Equal(draft.items, []*plex.Item{two, one, pick}) || !draft.manuallyAdded(0) || draft.manuallyAdded(1) {
+		t.Fatal("promoting an automatic episode must move it once and keep the interrupted episode")
+	}
+	draft.started = true
+	want := queueStop{offset: 123, versionID: "first edition"}
+	if !draft.move(1, 2) || draft.stopAt(2) == nil || *draft.stopAt(2) != want || draft.stopAt(1) != nil {
+		t.Fatal("the interrupted episode's stop did not follow its move")
+	}
+	*q = *draft
+	extra := &plex.Item{Type: "movie", RatingKey: "extra"}
+	a.enqueueItem(extra, false)
+	if !slices.Equal(q.items, []*plex.Item{two, pick, one, extra}) {
+		t.Fatal("adding another film jumped ahead of the episode the viewer kept")
+	}
+	if !q.remove(2) || q.stopAt(1) != nil || q.entries[0].interrupted != nil {
+		t.Fatal("removing an interrupted episode transferred its stop to a different occurrence")
+	}
+	q.clear()
+	if len(q.entries) != 0 || q.started {
+		t.Fatal("clearing a queue left occurrence state")
+	}
+}
+
+func TestPlaybackQueueOnlyForIntentionalSingleton(t *testing.T) {
+	a := &App{Plex: &plex.Client{}}
+	q := a.sessionQueue()
+	film := &plex.Item{Type: "movie"}
+	q.reset([]*plex.Item{film}, 0, queueMode{})
+	if q.playbackItems() != nil || len(q.items) != 1 {
+		t.Fatal("a standalone play needs a resume point but no in-player queue shortcut")
+	}
+	q.clear()
+	a.enqueueItem(film, false)
+	if !slices.Equal(q.playbackItems(), []*plex.Item{film}) {
+		t.Fatal("a deliberately queued single title has no in-player queue")
+	}
+}

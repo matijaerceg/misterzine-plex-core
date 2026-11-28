@@ -24,17 +24,8 @@ func TestQueueTitleAndPlayingTickFitInBothListStyles(t *testing.T) {
 			a.Cfg.PlaybackLook = look
 			p := playingCrop(a, 1.33)
 			long := &plex.Item{Type: "movie", Title: strings.Repeat("Wide ", 50)}
-			p.list = &listMode{kind: moreQueue, hint: "Playing 1000000000 of 1500000000",
-				queue: []*plex.Item{long, long}, set: 1}
-			p.painter = newPainter()
-			osd := &uploadOSD{}
-			defer func() { p.painter.close(osd); p.painter.waitClosed() }()
-			p.uploadList(osd)
-			done := make(chan struct{})
-			p.painter.do(func() { close(done) })
-			<-done
-
-			c := osd.got
+			p.list = &listMode{kind: moreQueue, queue: []*plex.Item{long, long}, set: 1}
+			c := p.drawQueuePage()
 			hasInk := func(left, right, top, bottom int) bool {
 				for y := top; y < bottom; y++ {
 					for x := left; x < right; x++ {
@@ -76,12 +67,11 @@ func TestViewQueueMarksCurrentAndJumpsToOccurrence(t *testing.T) {
 	moreRow(t, p, moreQueue)
 	pressPlay(p, input.Enter)
 	l := p.list
-	if l.cur != p.idx || l.set != p.idx || l.rowTitle(p.idx) != "526. S2E3  Arrival - Series" {
+	if l.cur != p.idx || l.set != p.idx || l.rowTitle(p.idx) != "526. S2E3  Arrival" || queueDetail(l.queue[l.cur]) != "Series" {
 		t.Fatalf("opened on row %d, current %d, label %q", l.cur, l.set, l.rowTitle(p.idx))
 	}
-	first, end := l.uploadRange(l.at, OsdListH)
-	if first >= p.idx || end <= p.idx+1 || end-first > OsdListH/l.rowH()+2 {
-		t.Fatalf("opening window covers rows [%d,%d), current %d", first, end, p.idx)
+	if l.queueFirst != p.idx-queueRows/2 {
+		t.Fatalf("opening page starts on %d, current %d", l.queueFirst, p.idx)
 	}
 	pressPlay(p, input.JumpFwd)
 	if l.cur <= p.idx+1 || l.set != p.idx {
@@ -108,12 +98,75 @@ func TestViewQueueWrapsImmediately(t *testing.T) {
 	moreRow(t, p, moreQueue)
 	pressPlay(p, input.Enter, input.Up)
 	l := p.list
-	if l.cur != 2999 || l.at != l.to || l.at < l.height()-OsdListH-l.rowH() {
-		t.Fatalf("wrapped to row %d with window %d, target %d", l.cur, l.at, l.to)
+	if l.cur != 2999 || l.queueFirst != len(p.queue)-queueRows {
+		t.Fatalf("wrapped to row %d on page starting %d", l.cur, l.queueFirst)
 	}
 	pressPlay(p, input.Down)
-	if l.cur != 0 || l.at != 0 {
-		t.Fatalf("wrapped back to row %d with window %d", l.cur, l.at)
+	if l.cur != 0 || l.queueFirst != 0 {
+		t.Fatalf("wrapped back to row %d on page starting %d", l.cur, l.queueFirst)
+	}
+}
+
+func TestQueueKeepsPlayingPositionAndShowsFocusedSeriesAfterPaging(t *testing.T) {
+	for _, look := range []string{"", "vcr"} {
+		t.Run("look="+look, func(t *testing.T) {
+			a := betaTestApp(t)
+			a.access, a.Cfg.PlaybackLook = access.PlaybackTheme.Since, look
+			p := playingCrop(a, 1.33)
+			ep := &plex.Item{Type: "episode", Parent: 2, Index: 3, Title: "Arrival", GrandTitle: "Harbor Watch"}
+			p.queue = make([]*plex.Item, 1500)
+			for i := range p.queue {
+				p.queue[i] = ep
+			}
+			p.idx = 749
+			other := *ep
+			other.GrandTitle = "East Coast Stories"
+			p.queue[p.idx+2*queueRows] = &other
+			p.openQueue(true)
+			before := p.drawQueuePage()
+			pressPlay(p, input.JumpFwd, input.Right)
+			after := p.drawQueuePage()
+			if p.list.queueFirst <= p.idx || p.list.cur != p.idx+2*queueRows || queueDetail(p.list.queue[p.list.cur]) != other.GrandTitle {
+				t.Fatal("paging past the playing entry lost the focused series")
+			}
+			stride := after.W * 4
+			if !slices.Equal(before.Pix[:OsdListTop*stride], after.Pix[:OsdListTop*stride]) {
+				t.Fatal("the playing-position header moved with the page")
+			}
+			if slices.Equal(before.Pix[(queueFooterY+8)*stride:(queueFooterY+42)*stride], after.Pix[(queueFooterY+8)*stride:(queueFooterY+42)*stride]) {
+				t.Fatal("the focused series did not change on screen")
+			}
+		})
+	}
+}
+
+func TestDownOpensQueueFromVideoAndReturnsThere(t *testing.T) {
+	for _, look := range []string{"", "icons", "vcr", "vcr-clear"} {
+		t.Run("look="+look, func(t *testing.T) {
+			a := betaTestApp(t)
+			a.access, a.Cfg.PlaybackLook = access.PlaybackTheme.Since, look
+			it := &plex.Item{Type: "movie", Title: "Night Train"}
+			p := NewPlaying(a, it, []*plex.Item{it, it}, 0, func(s string) { t.Fatalf("unexpected playback command %q", s) })
+			defer func() { <-p.closePainter(nopOSD{}) }()
+			now := time.Now()
+			for _, key := range []input.Key{input.Enter, input.Down} {
+				if p.Key(input.Event{Key: key}, now) {
+					t.Fatal("opening and hiding controls ended playback")
+				}
+			}
+			if p.visible || p.list != nil {
+				t.Fatal("first Down should hide the controls")
+			}
+			for _, closeKey := range []input.Key{input.Back, input.Enter} {
+				p.Key(input.Event{Key: input.Down}, now)
+				if p.list == nil || !p.list.fromVideo || p.list.cur != p.idx {
+					t.Fatal("Down on video did not open the queue on the current item")
+				}
+				if p.Key(input.Event{Key: closeKey}, now) || p.visible || p.list != nil || p.Next != 0 {
+					t.Fatalf("%v on current row did not return to video", closeKey)
+				}
+			}
+		})
 	}
 }
 

@@ -130,8 +130,14 @@ func (p *Playing) composeStaticVCR(c *gfx.Canvas, peek, timed bool) {
 	y := 12
 	c.PixelText(x0, y, vcrBig, vcrText, vcrShadow, vcrBig.Fit(title, w))
 	y += vcrBig.Height() + 4
+	subW := w
+	if !peek && !timed && len(p.queue) > 0 {
+		hintW := vcrSmall.Width(queueShortcut)
+		c.PixelText(x0+w-hintW, y, vcrSmall, vcrLo, vcrShadow, queueShortcut)
+		subW -= hintW + 16
+	}
 	if sub != "" {
-		c.PixelText(x0, y, vcrSmall, vcrLo, vcrShadow, vcrSmall.Fit(sub, w))
+		c.PixelText(x0, y, vcrSmall, vcrLo, vcrShadow, vcrSmall.Fit(sub, subW))
 	}
 	y += vcrSmall.Height() + 10
 	p.pillY = y + (vcrBarH-PillH)/2 // the dot rides the blocks' middle

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"plexcrt/internal/gfx"
 	"plexcrt/internal/input"
 	"plexcrt/internal/plex"
 )
@@ -70,6 +71,111 @@ func TestBrowsePlaylistKeepsFilteredOrderAndParentSelection(t *testing.T) {
 	a.key(input.Event{Key: input.Back}, now)
 	if a.top() != root {
 		t.Fatal("Back did not leave playlists")
+	}
+}
+
+func TestSavedPlaylistDetailResumesEditedQueueAtStoppedOccurrence(t *testing.T) {
+	r := newVersionRig(t, 375)
+	a := r.a
+	a.T = gfx.NewTextCache(0, nil)
+	film, episode := r.item(t, "film"), r.item(t, "ep1")
+	list := &plex.Item{RatingKey: "friday", Type: "playlist", Title: "Friday"}
+	page := &playlistBrowser{app: a, list: list, items: []*plex.Item{film, episode, film}, cur: playlistActions + 2}
+	a.Push(page)
+	a.key(input.Event{Key: input.Enter}, time.Now())
+	r.pick(t, 2)
+	page.syncResume()
+	if page.cur != 0 || page.rowTitle(0) != "Resume playlist at 6:15" || page.footer() != "3. Title film" {
+		t.Fatalf("returned to row %d, %q, footer %q", page.cur, page.rowTitle(0), page.footer())
+	}
+	if page.rowTitle(1) != "Play all" || page.rowTitle(2) != "Shuffle" {
+		t.Fatal("starting a fresh lineup is missing from the resumable playlist")
+	}
+	a.enqueueItem(episode, false)
+	q := a.sessionQueue()
+	a.Pop()
+	// The saved playlist may have been edited on Plex since the stop.
+	// Reopening still resumes the lineup and edition that actually played.
+	reopened := &playlistBrowser{app: a, list: list, items: []*plex.Item{episode}}
+	reopened.syncResume()
+	a.Push(reopened)
+	a.key(input.Event{Key: input.Enter}, time.Now())
+	if q.index != 2 || q.offset != 375 || len(q.items) != 4 || q.items[3] != episode || !sameParts(r.playedParts(), "pfilm-13", "pfilm-13") {
+		t.Fatalf("resume played %v; queue index %d at %d, length %d", r.playedParts(), q.index, q.offset, len(q.items))
+	}
+	if !strings.Contains(r.logs.String(), "play Title film (film) at 375") {
+		t.Fatal("saved playlist resumed from the wrong time")
+	}
+}
+
+func TestSavedPlaylistResumeBelongsToActiveProfileAndList(t *testing.T) {
+	a := &App{Plex: plex.New("", "", "", "test-device")}
+	q := a.sessionQueue()
+	item := &plex.Item{Type: "movie", Title: "Feature"}
+	p := &playlistBrowser{app: a, list: &plex.Item{RatingKey: "one"}}
+	q.reset([]*plex.Item{item}, 0, queueMode{playlist: true, playlistKey: "one"})
+	p.syncResume()
+	if p.rows() != 1 || p.resume != q {
+		t.Fatal("a retained lineup should remain playable even when the saved list is empty")
+	}
+	q.reset([]*plex.Item{item}, 0, queueMode{playlist: true, playlistKey: "two"})
+	p.syncResume()
+	if p.rows() != 0 || p.resume != nil {
+		t.Fatal("another playlist with the same video offered Resume")
+	}
+	q.reset([]*plex.Item{item}, 0, queueMode{playlist: true, playlistKey: "one"})
+	p.syncResume()
+	q.clear()
+	p.syncResume()
+	if p.resume != nil {
+		t.Fatal("cleared queue still offered Resume")
+	}
+	q.reset([]*plex.Item{item}, 0, queueMode{playlist: true, playlistKey: "one"})
+	p.syncResume()
+	a.Plex = plex.New("", "", "", "other-profile")
+	p.syncResume()
+	if p.resume != nil {
+		t.Fatal("new profile inherited an old playlist resume")
+	}
+}
+
+func TestLongPlaylistNamesShowSuffixAndOpenInFull(t *testing.T) {
+	a := betaTestApp(t)
+	base := strings.Repeat("Weekend matinee at Harbor Hall ", 4)
+	movies := &plex.Item{Title: base + "Features"}
+	shorts := &plex.Item{Title: base + "Shorts"}
+	p := &playlistBrowser{app: a, items: []*plex.Item{movies, shorts}, cur: 1}
+	a.Push(p)
+	f := a.F.Body
+	for _, it := range p.items {
+		label := fitPlaylistName(f, it.Title, MenuWidth)
+		if f.Width(label) > MenuWidth || !strings.HasSuffix(label, strings.TrimPrefix(it.Title, base)) {
+			t.Errorf("catalogue shortened %q to %q", it.Title, label)
+		}
+	}
+	for _, screen := range []*playlistBrowser{p, {app: a, list: shorts}} {
+		if screen != p {
+			a.Push(screen)
+		}
+		a.key(input.Event{Key: input.Right}, time.Now())
+		text, ok := a.top().(*FullText)
+		if !ok || strings.Join(text.lines, " ") != shorts.Title {
+			t.Fatal("Right did not expose the complete selected playlist name")
+		}
+		a.key(input.Event{Key: input.Back}, time.Now())
+		if a.top() != screen || p.cur != 1 {
+			t.Fatal("leaving the name lost the selected playlist")
+		}
+	}
+	unbroken := strings.Repeat("Archive", 100)
+	lines := playlistNameLines(f, unbroken, SafeW)
+	if strings.Join(lines, "") != unbroken {
+		t.Fatal("a long name without spaces lost characters")
+	}
+	for _, line := range lines {
+		if f.Width(line) > SafeW {
+			t.Fatal("full name escaped the visible area")
+		}
 	}
 }
 
