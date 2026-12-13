@@ -149,10 +149,11 @@ func (p *playlistBrowser) rowTitle(row int) string {
 	row = p.listRow(row)
 	switch row {
 	case -1:
-		if p.resume.offset == 0 {
+		offset := p.resume.startOffset(p.resume.index)
+		if offset == 0 {
 			return "Continue playlist"
 		}
-		return "Resume playlist at " + clock(p.resume.offset)
+		return "Resume playlist at " + clock(offset)
 	case 0:
 		return "Play all"
 	case 1:

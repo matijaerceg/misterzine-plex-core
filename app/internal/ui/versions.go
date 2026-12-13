@@ -193,6 +193,16 @@ func (a *App) chooseVersion(it *plex.Item, done func()) {
 	a.Push(NewChooser(a, a.top(), "Version", plex.VersionLabels(it.Versions, kbps, direct), cur, func(i int) {
 		a.useVersion(it, it.Versions[i].ID)
 		a.noteVersion(it, it.Versions[i].ID)
+		// Only an explicit Version choice changes the edition of the
+		// matching stop. Other occurrences retain their own bookmarks.
+		q := a.sessionQueue()
+		if at := q.firstMatch(it); at >= 0 {
+			if at == q.index && q.started {
+				q.versionID = it.VersionID
+			} else if stop := q.entries[at].interrupted; stop != nil {
+				q.entries[at].interrupted = &queueStop{offset: stop.offset, versionID: it.VersionID}
+			}
+		}
 		done()
 	}))
 }

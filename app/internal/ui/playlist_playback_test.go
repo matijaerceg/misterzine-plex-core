@@ -378,6 +378,101 @@ func TestPlaylistInterruptionsStopTheLineup(t *testing.T) {
 	}
 }
 
+func TestQueueFailedStartKeepsStoppedLineup(t *testing.T) {
+	for _, action := range []string{"Play from here", "Replace queue", "Play now and keep queue", "Back during startup"} {
+		t.Run(action, func(t *testing.T) {
+			r := newVersionRig(t, 375)
+			a := r.a
+			a.T = gfx.NewTextCache(0, nil)
+			film, other := r.item(t, "film"), r.item(t, "film2")
+			a.playSavedPlaylist("saved", []*plex.Item{film, other}, 0, false)
+			r.pick(t, 1)
+			logPath := a.Player.LogTo
+			worker := `printf 'state=error\nerror=Unavailable\n' > "$1"; exit 1`
+			if action == "Replace queue" {
+				a.Player.LogTo = t.TempDir() // synchronous start failure
+			}
+			if action == "Back during startup" {
+				worker = "sleep 0.2"
+			}
+			a.Player.exec = func(string, ...string) *exec.Cmd {
+				return exec.Command("sh", "-c", worker, "worker", a.Player.Status)
+			}
+			if action == "Play from here" || action == "Back during startup" {
+				a.openQueue()
+				a.key(input.Event{Key: input.Down}, time.Now())
+				a.key(input.Event{Key: input.Enter}, time.Now())
+				pickQueueAction(t, a, "Play from here")
+			} else {
+				a.PlayAt(other, 0)
+				pickQueueAction(t, a, action)
+			}
+			if action == "Back during startup" {
+				keys := make(chan input.Event, 1)
+				keys <- input.Event{Key: input.Back}
+				a.events = keys
+			}
+			r.pick(t, 2)
+			a.events = nil
+			if action != "Back during startup" && a.Notice == "" {
+				t.Fatal("missing startup error")
+			}
+			q := a.sessionQueue()
+			if q.origin.playlistKey != "saved" || !slices.Equal(q.items, []*plex.Item{film, other}) ||
+				q.index != 0 || q.firstEditable() != 1 || q.startOffset(0) != 375 {
+				t.Fatalf("failed start displaced the saved lineup: %+v", q)
+			}
+			a.Player.LogTo = logPath
+			r.stopAt(400)
+			a.playSessionQueue(0)
+			if !sameParts(r.playedParts(), "pfilm-12", "pfilm-12") || !strings.Contains(r.logs.String(), "play Title film (film) at 375") {
+				t.Fatal("retry did not resume the original film at 6:15")
+			}
+		})
+	}
+}
+
+func TestQueueFailedAutoplayLeavesNextEditable(t *testing.T) {
+	r := newVersionRig(t, 1000)
+	a := r.a
+	play := a.Player.exec
+	a.Player.exec = func(name string, args ...string) *exec.Cmd {
+		if strings.Contains(args[len(args)-1], "/parts/pfilm2-") {
+			return exec.Command("sh", "-c", "exit 1")
+		}
+		return play(name, args...)
+	}
+	first, next := r.item(t, "film"), r.item(t, "film2")
+	a.PlayPlaylist([]*plex.Item{first, next}, 0, false)
+	r.pick(t, 1)
+	q := a.sessionQueue()
+	if a.Notice == "" || q.index != 1 || q.started || !q.remove(1) || len(q.items) != 0 {
+		t.Fatal("a failed automatic start should leave the unplayed film ready for retry or removal")
+	}
+}
+
+func TestQueueDetailVersionOverridesOnlyMatchingStop(t *testing.T) {
+	r := newVersionRig(t, 375)
+	a := r.a
+	a.T = gfx.NewTextCache(0, nil)
+	film := r.item(t, "film")
+	a.PlayPlaylist([]*plex.Item{film, film}, 0, false)
+	r.pick(t, 1)
+	q := a.sessionQueue()
+	q.entries[1].interrupted = &queueStop{offset: 120, versionID: "film-12"}
+	p := NewPreplay(a, r.item(t, "film"))
+	a.Push(p)
+	p.cur = slices.IndexFunc(p.actions, func(action string) bool { return strings.HasPrefix(action, "Version") })
+	a.key(input.Event{Key: input.Enter}, time.Now())
+	r.pick(t, 2)
+	p.cur = 0
+	a.key(input.Event{Key: input.Enter}, time.Now())
+	if !sameParts(r.playedParts(), "pfilm-12", "pfilm-13") || !strings.Contains(r.logs.String(), "play Title film (film) at 375") ||
+		q.stopAt(1).versionID != "film-12" || q.startOffset(1) != 120 {
+		t.Fatalf("explicit version choice did not apply only to the current bookmark: %v", r.playedParts())
+	}
+}
+
 func TestPlaylistWorkerCompletionWithUnknownDuration(t *testing.T) {
 	s := &Session{}
 	for _, tc := range []struct {

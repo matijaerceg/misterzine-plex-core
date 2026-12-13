@@ -93,7 +93,8 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   where OK will resume, including after you leave and reopen the playlist.
   For a long playlist name, Right shows the full name and Back returns to
   the same selection. The 4:3 and hidden library settings apply to the
-  titles shown and played.
+  titles shown and played. Changing these filters removes newly hidden
+  titles from the temporary queue. The saved playlist stays intact.
 - On a movie or episode page, choose **Add to queue** to start a lineup.
   If your first pick is the movie you just stopped, it keeps your place.
   **View queue** is then selected. Press OK to see it, or Back to keep
@@ -105,9 +106,13 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   OK on **Start queue** to watch. Select an upcoming title to move it,
   remove it or play from there. **Clear queue** asks for confirmation.
   After stopping, OK on the marked title resumes at its displayed time.
+  If a new video fails to start, the previous queue and stop point stay
+  available. If a video finishes and the next one fails to start, you can
+  retry or remove that next video.
 - **Play** or **Resume** on the current queued title's own page also keeps
-  the lineup. If you choose a different title while you have deliberate
-  picks waiting, **Play now and keep queue** plays that title and then
+  the lineup. Resume uses the version you stopped unless you choose another
+  on the title's **Version** row. If you choose a different title while
+  you have picks waiting, **Play now and keep queue** plays that title and then
   returns to the film or episode you interrupted, at its saved time. If
   the chosen title was already coming up, its next copy moves forward.
   Starting another playlist or show shuffle offers to keep or replace the
