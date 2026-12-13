@@ -590,18 +590,11 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 	a.Player.Reap()
 	a.crop = a.Cfg.Crop.valid()
 	active := a.sessionQueue()
-	if active != q {
-		*active = *q
-		q = active
-	}
 	if offset < 0 {
 		offset = it.ViewOffset
 	}
 	for {
 		last, finished = it, false
-		q.index, q.offset, q.started = idx, offset, true
-		q.versionID = it.VersionID
-		q.entries[idx].interrupted = nil // the active stop now owns this occurrence
 		a.Log.Printf("play %s (%s) at %d", it.Title, it.RatingKey, offset)
 		a.Starting = time.Now()
 		a.blank()
@@ -630,24 +623,43 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 		ctl.pos = float64(offset)
 		ctl.starting, ctl.waitSpec = a.osd != nil, os.Getenv("PLEXCRT_WAIT_DOT")
 		next, cleanExit := a.playLoop(sess, ctl)
+		a.playReports = sess.ReportsDone()
+		status := readPlayerStatus(a.Player.Status)
+		if msg := status["error"]; msg != "" {
+			a.Notice = plex.Fold(strings.TrimSpace(msg))
+			a.NoticeAt = time.Now()
+		}
+		pos, _, started := sess.FinalPosition()
+		reachedEnd := cleanExit && status["error"] == "" && sess.playlistReachedEnd(status)
+		// The overlay uses the proposed lineup. Only commit a jump or
+		// replacement once it played. A quick stop may precede the first
+		// status poll, and a seek can restart the worker after a frame.
+		played := started || reachedEnd || (a.osd != nil && a.Starting.IsZero()) ||
+			(status["state"] == "ended" && pos > float64(offset))
+		if !played && len(active.items) != 0 {
+			break
+		}
+		// With no previous queue, keep the initial lineup for a retry.
+		if active != q {
+			*active = *q
+			q = active
+		}
+		q.index, q.offset, q.started = idx, offset, true
+		q.versionID = it.VersionID
+		q.entries[idx].interrupted = nil
 		if id := sess.Version(); id != "" {
 			q.versionID = id
 		}
-		a.playReports = sess.ReportsDone()
-		status := readPlayerStatus(a.Player.Status)
-		if pos, _, started := sess.FinalPosition(); started || status["state"] == "ended" {
+		if started || (played && status["state"] == "ended") {
 			q.offset = max(0, int(pos))
 		}
-		reachedEnd := cleanExit && sess.playlistReachedEnd(status)
 		finished = reachedEnd || ctl.finished()
 		if q.origin.playlist || q.manuallyAdded(idx) {
 			finished = reachedEnd
 		}
 		a.notePlayed(it, sess, finished) // at once: the server has it only after the report
 		a.refreshPlayedItem(it, a.playReports)
-		if msg := status["error"]; msg != "" {
-			a.Notice = plex.Fold(strings.TrimSpace(msg))
-			a.NoticeAt = time.Now()
+		if status["error"] != "" || !played {
 			break
 		}
 		if next == 0 && reachedEnd {
@@ -655,9 +667,10 @@ func (a *App) playWatchQueue(q *watchQueue, idx, offset int, after func(last *pl
 				q.clear()
 				break
 			}
+			// A completed title is history even if its successor fails
+			// to open. Leave that successor editable until it plays.
+			q.index, q.started, q.queueStop = idx+1, false, queueStop{}
 			if !nextChosen && (!a.runsOn(q.origin.shuffled) || !a.countdown(q.items[idx+1])) {
-				q.index, q.offset, q.started = idx+1, 0, false
-				q.versionID = ""
 				break
 			}
 			next = 1
@@ -1299,7 +1312,11 @@ func markStream(streams []plex.Stream, id string) {
 // copy of the item (forEachItem) takes its watch state.
 func (a *App) takeFresh(it, fresh *plex.Item) {
 	keep := it.VersionID
+	library := it.Library
 	*it = *fresh
+	if it.Library == "" {
+		it.Library = library // a detail refresh can omit the listing's section
+	}
 	a.applyVersion(it, keep)
 	a.applyStreams(it)
 	a.forEachItem(it.RatingKey, func(c *plex.Item) {
@@ -1382,10 +1399,15 @@ func (a *App) Keep(it *plex.Item) bool {
 	return it.Aspect == 0 || it.Aspect < 1.5
 }
 
-// Reconfigured re-reads what the settings affect: the home rows and the
-// kept library listings.
+// Reconfigured applies browsing filters to Home, library listings and the queue.
 func (a *App) Reconfigured() {
 	a.syncTheme()
+	a.filterQueue()
+	for _, s := range a.stack {
+		if d, ok := s.(*Drawer); ok {
+			d.relist(a.menuItems())
+		}
+	}
 	a.pagers = map[string]*Pager{}
 	if len(a.stack) > 0 {
 		if h, ok := a.stack[0].(*Home); ok {

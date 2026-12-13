@@ -92,13 +92,8 @@ func (a *App) libraryOptions(items []option) []option {
 func (a *App) librariesChanged() {
 	a.Reconfigured()
 	for _, s := range a.stack {
-		switch s := s.(type) {
-		case *Home:
-			if s.home {
-				s.dropHiddenRows()
-			}
-		case *Drawer:
-			s.relist(a.menuItems())
+		if h, ok := s.(*Home); ok && h.home {
+			h.dropHiddenRows()
 		}
 	}
 }

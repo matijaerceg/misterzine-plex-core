@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -105,6 +106,39 @@ func TestSavedPlaylistDetailResumesEditedQueueAtStoppedOccurrence(t *testing.T) 
 	}
 	if !strings.Contains(r.logs.String(), "play Title film (film) at 375") {
 		t.Fatal("saved playlist resumed from the wrong time")
+	}
+}
+
+func TestSavedPlaylistResumeFollowsVisibilityChanges(t *testing.T) {
+	r := newVersionRig(t, 375)
+	a := r.a
+	a.T = gfx.NewTextCache(0, nil)
+	film, next := r.item(t, "film"), r.item(t, "film2")
+	film.Library, next.Library = "1", "2"
+	a.playSavedPlaylist("saved", []*plex.Item{film, next, film}, 0, false)
+	r.pick(t, 1)
+	a.takeFresh(film, r.item(t, "film")) // detail response omits the library
+	a.enqueueItem(next, false)
+	a.Cfg.SetLibraryHidden("1", true)
+	a.librariesChanged()
+	q := a.sessionQueue()
+	page := &playlistBrowser{app: a, list: &plex.Item{RatingKey: "saved"}, items: []*plex.Item{next}}
+	page.syncResume()
+	if page.resume == nil || page.rowTitle(0) != "Continue playlist" || !slices.Equal(q.items, []*plex.Item{next, next}) ||
+		!q.manuallyAdded(1) || q.started || q.startOffset(0) != 0 {
+		t.Fatal("hiding the stopped film should keep only the visible lineup with its local additions")
+	}
+	a.Push(page)
+	a.key(input.Event{Key: input.Enter}, time.Now())
+	r.pick(t, 1)
+	if !sameParts(r.playedParts(), "pfilm-12", "pfilm2-12") || !strings.Contains(r.logs.String(), "play Title film2 (film2) at 0") {
+		t.Fatalf("reopened playlist played a hidden film or reused its time: %v", r.playedParts())
+	}
+	a.Cfg.FourThree = true
+	a.Reconfigured()
+	page.syncResume()
+	if q.hasLineup() || page.resume != nil {
+		t.Fatal("an entirely filtered queue still offered Resume")
 	}
 }
 

@@ -45,6 +45,32 @@ func (q *watchQueue) clear() {
 	*q = watchQueue{client: q.client}
 }
 
+// Apply changed browsing filters to the local order, including history
+// reachable with Previous. A removed stop never belongs to its successor.
+func (a *App) filterQueue() {
+	q := a.sessionQueue()
+	kept, index := 0, q.index
+	for i, it := range q.items {
+		if !a.Keep(it) || !a.libraryShown(it) {
+			if i < q.index {
+				index--
+			} else if i == q.index {
+				q.started, q.queueStop = false, queueStop{}
+			}
+			continue
+		}
+		q.items[kept], q.entries[kept] = it, q.entries[i]
+		kept++
+	}
+	if index == kept {
+		q.clear()
+		return
+	}
+	q.index = index
+	q.items = slices.Delete(q.items, kept, len(q.items))
+	q.entries = slices.Delete(q.entries, kept, len(q.entries))
+}
+
 func (q *watchQueue) reset(items []*plex.Item, index int, origin queueMode) {
 	q.clear()
 	q.items = slices.Clone(items)

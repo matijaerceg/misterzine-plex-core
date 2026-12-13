@@ -32,6 +32,27 @@ func TestWatchQueueOrdersPicksBeforeAutomaticEpisodes(t *testing.T) {
 	}
 }
 
+func TestQueueFiltersKeepOccurrenceBookmarks(t *testing.T) {
+	a := &App{Plex: &plex.Client{}, Cfg: &Config{FourThree: true}}
+	wide := &plex.Item{Aspect: 1.78}
+	film := &plex.Item{Library: "1"}
+	other := &plex.Item{Library: "2"}
+	q := a.sessionQueue()
+	q.reset([]*plex.Item{wide, film, wide, other, film}, 1, queueMode{playlist: true})
+	q.queueStop = queueStop{offset: 375, versionID: "first"}
+	q.entries[3].interrupted = &queueStop{offset: 120, versionID: "second"}
+	a.filterQueue()
+	if q.index != 0 || q.offset != 375 || q.versionID != "first" || !q.started ||
+		!slices.Equal(q.items, []*plex.Item{film, other, film}) {
+		t.Fatal("removing history or upcoming titles changed the current stop")
+	}
+	a.Cfg.SetLibraryHidden("1", true)
+	a.filterQueue()
+	if len(q.items) != 1 || q.items[0] != other || q.started || q.startOffset(0) != 120 || q.stopAt(0).versionID != "second" {
+		t.Fatal("removing the current film should reveal the interrupted title's own stop")
+	}
+}
+
 func TestWatchQueueBuildingAndSourceOrder(t *testing.T) {
 	a := &App{Plex: &plex.Client{}}
 	one, two := &plex.Item{Type: "movie"}, &plex.Item{Type: "episode"}
