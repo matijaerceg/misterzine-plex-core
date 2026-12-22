@@ -9,6 +9,8 @@
 
 Reuses the previous release’s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. Update through **Options > Updates**, or use the beta installer.
 
+Verified on MiSTer Pi with playlist play, shuffle, resume and jumps, queue add, reorder, remove and clear, a server stream that ended early, and ordinary playback with the option off.
+
 # MisterZine Plex Core 0.1.0-beta.41
 
 Fixes a picture shifted to the left or cut off at the left edge when using MiSTer Direct Video with RetroTINK 4K Auto-Crop enabled. Open **Options > Updates** to install the new core, or use the beta installer.
