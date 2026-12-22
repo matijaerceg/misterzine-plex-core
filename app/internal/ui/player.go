@@ -1086,20 +1086,31 @@ func (s *Session) FinalPosition() (pos, dur float64, ok bool) {
 	return s.state.Position, s.state.Duration, s.started
 }
 
+// endTail is how close to its length a title must have come to count as
+// played to the end: finished's rule, so a stream the server closes early
+// is neither marked watched nor followed by the next title.
+const endTail = 30
+
 // playlistReachedEnd uses the worker's completion signal. Older workers
 // only record the final playhead, even for a clip shorter than one UI poll.
 // Without the signal or a usable duration a playlist stops.
 func (s *Session) playlistReachedEnd(status map[string]string) bool {
-	if end, ok := status["natural_end"]; ok {
-		return end == "1" && status["state"] == "ended"
-	}
 	position, err := strconv.ParseFloat(status["position"], 64)
-	if err != nil || status["seek_state"] == "seeking" {
-		return false
-	}
 	workerDuration, _ := strconv.ParseFloat(status["duration"], 64)
 	_, reportedDuration, _ := s.FinalPosition()
 	duration := playingDuration(reportedDuration, workerDuration, s.Direct())
+	if end, ok := status["natural_end"]; ok {
+		if end != "1" || status["state"] != "ended" {
+			return false
+		}
+		// The worker drained whatever it was sent. A server that ends a
+		// transcode cleanly partway through drains the same way, so with a
+		// known length the final playhead has to be in the title's tail.
+		return duration <= 0 || (err == nil && position >= duration-endTail)
+	}
+	if err != nil || status["seek_state"] == "seeking" {
+		return false
+	}
 	// Allow timestamp rounding at the tail without treating the beginning
 	// of a short clip as its end.
 	return duration > 0 && position >= duration-min(2, duration/10)

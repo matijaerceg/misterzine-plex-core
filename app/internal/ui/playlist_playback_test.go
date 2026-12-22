@@ -489,6 +489,32 @@ func TestPlaylistWorkerCompletionWithUnknownDuration(t *testing.T) {
 	}
 }
 
+// A server can close a transcode cleanly long before the title's end. The
+// worker drains what it was sent and reports a natural end all the same.
+func TestPlaylistWorkerCompletionNeedsTheTail(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		duration         float64
+		position, worker string
+		direct, want     bool
+	}{
+		{"stream closed early", 1300, "69.2", "1300", false, false},
+		{"closed early after a resume", 1300, "700", "1900", false, false},
+		{"ran into the tail", 1300, "1288.4", "1300", false, true},
+		{"direct file a little short of the item", 1300, "1279.9", "1280", true, true},
+		{"clip shorter than the tail", 20, "19.9", "20", true, true},
+		{"missing position", 1300, "", "1300", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Session{direct: tc.direct, state: plex.PlayState{Duration: tc.duration}}
+			status := map[string]string{"state": "ended", "natural_end": "1", "position": tc.position, "duration": tc.worker}
+			if got := s.playlistReachedEnd(status); got != tc.want {
+				t.Errorf("playlistReachedEnd = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlaylistTerminalPosition(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
