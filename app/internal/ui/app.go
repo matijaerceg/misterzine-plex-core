@@ -319,7 +319,7 @@ func (a *App) PlayAt(it *plex.Item, offset int) { a.PlayQueue(it, offset, nil, 0
 // title watched, or when its rating key occurs twice in the same playlist.
 func (a *App) detailResumeOffset(it *plex.Item) int {
 	q := a.sessionQueue()
-	if q.deliberate() {
+	if a.queueEnabled() && q.deliberate() {
 		if match := q.firstMatch(it); match >= 0 {
 			if stop := q.stopAt(match); stop != nil {
 				return stop.offset
@@ -448,7 +448,7 @@ func (a *App) playSettled(it *plex.Item, offset int, queue []*plex.Item, idx int
 		pending.reset(queue, idx, mode)
 		a.playWatchQueue(pending, idx, offset, after, why, mode.shuffled)
 	}
-	if !active.deliberate() {
+	if !a.queueEnabled() || !active.deliberate() {
 		replace()
 		return
 	}
@@ -1022,13 +1022,12 @@ func (a *App) Menu() {
 // menuItems lists the drawer's entries, with the one to open on: the
 // library opened last, Home when there is none or it is hidden.
 func (a *App) menuItems() ([]*plex.Item, int) {
-	items := []*plex.Item{
-		{Title: "Home", Type: "home"},
-		{Title: "Search", Type: "search"},
-		{Title: "Playlists", Type: "playlists"},
-	}
-	if a.sessionQueue().hasLineup() {
-		items = append(items, &plex.Item{Title: "Queue", Type: "queue"})
+	items := []*plex.Item{{Title: "Home", Type: "home"}, {Title: "Search", Type: "search"}}
+	if a.queueEnabled() {
+		items = append(items, &plex.Item{Title: "Playlists", Type: "playlists"})
+		if a.sessionQueue().hasLineup() {
+			items = append(items, &plex.Item{Title: "Queue", Type: "queue"})
+		}
 	}
 	for _, s := range a.libraries() {
 		items = append(items, &plex.Item{RatingKey: s.Key, Title: s.Title, Type: "section", Key: s.Key})

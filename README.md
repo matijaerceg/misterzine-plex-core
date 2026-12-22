@@ -59,8 +59,7 @@ does to your library or your MiSTer.
 - Plex sign-in through [plex.tv/link](https://plex.tv/link), Plex Home
   profiles with their PINs, and a choice of server.
 - Home rows, library browsing by name, date added, release date, folders and
-  collections, playback and shuffle of saved Plex video playlists, search
-  with an on-screen keyboard, and resume positions and
+  collections, search with an on-screen keyboard, and resume positions and
   watched marks kept in step with Plex.
 - Direct streaming of files the decoder supports; the server transcodes the
   rest. H.264 High/Main video up to 1280x720, with a video bitrate cap from
@@ -68,8 +67,10 @@ does to your library or your MiSTer.
   limited to lower widths; see [playback details](docs/PLAYBACK.md).
 - Pause, seeking, audio and subtitle track choice, skip intro and credits,
   autoplay and shuffle, with Standard, Icons or VCR-style playback controls.
-- A play queue for movies and episodes. Add a title to watch next, change
-  the order, or stop to browse and resume the queue where you left off.
+- In beta, with **Options > Show beta features** on: playback and shuffle of
+  saved Plex video playlists, and a play queue for movies and episodes. Add a
+  title to watch next, change the order, or stop to browse and resume the
+  queue where you left off.
 - Optional supporter chapter navigation and a six-scene browser, with Plex chapter thumbnails
   when available.
 - Plain text subtitles drawn by the app in three sizes, without a transcode;

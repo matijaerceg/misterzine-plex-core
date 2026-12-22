@@ -77,6 +77,9 @@ var (
 	PlaybackTheme    = Feature{Premium: true, Since: 202609}
 	NavigationMelody = Feature{Premium: true, Since: 202609}
 	Chapters         = Feature{Premium: true, Since: 202609}
+	// Playlists is the saved video playlists and the play queue: free,
+	// and in beta, so it shows only with Show beta features on.
+	Playlists = Feature{Beta: true}
 )
 
 // Entry names a feature for the access overview and the coverage register.

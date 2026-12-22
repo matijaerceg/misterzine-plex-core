@@ -971,7 +971,7 @@ func (p *Playing) Key(ev input.Event, now time.Time) bool {
 		if p.visible {
 			p.visible = false // off the buttons row: the opposite of Up bringing it
 			p.dirty = true
-		} else if len(p.queue) != 0 && !p.scrub && !p.peeking(now) && p.epHold == 0 && !p.skipShown(now) {
+		} else if p.queueShown() && !p.scrub && !p.peeking(now) && p.epHold == 0 && !p.skipShown(now) {
 			p.show(now)
 			p.openQueue(true)
 		}
@@ -1631,7 +1631,7 @@ func (p *Playing) composeStatic(c *gfx.Canvas, peek, timed bool) {
 		p.timeY = y - 3
 	} else {
 		c.Text(p.menuX(), y, f.SmallBold, gfx.GreyLo, clock(int(p.pos))+" / "+clock(int(p.dur)))
-		if !peek && len(p.queue) > 0 {
+		if !peek && p.queueShown() {
 			c.TextCenter(p.safeX()+pw/2, y, f.SmallBold, gfx.GreyHi, queueShortcut)
 		}
 		if p.dur > 0 {

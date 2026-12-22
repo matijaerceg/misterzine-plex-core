@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"plexcrt/internal/access"
 	"plexcrt/internal/gfx"
 	"plexcrt/internal/input"
 	"plexcrt/internal/plex"
@@ -21,7 +22,17 @@ func (q *watchQueue) hasLineup() bool {
 	return len(q.items) > 1 || q.deliberate()
 }
 
+// queueFeature gates the playlists and the queue: their menu entries, the
+// title pages' queue rows and the playback queue list. Playback itself
+// runs the same lineup either way.
+var queueFeature = access.Playlists
+
+func (a *App) queueEnabled() bool { return a != nil && a.allowed(queueFeature) }
+
 func (a *App) queueActions(actions []string) []string {
+	if !a.queueEnabled() {
+		return actions
+	}
 	if a.sessionQueue().hasLineup() {
 		return append(actions, queueAction, viewQueueAction)
 	}
