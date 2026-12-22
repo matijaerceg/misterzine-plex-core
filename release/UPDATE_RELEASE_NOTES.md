@@ -1,3 +1,14 @@
+# MisterZine Plex Core 0.1.0-beta.42
+
+- New, in beta: saved Plex video playlists and a play queue. Turn on **Options > Show beta features** to try them.
+- **Playlists** in the menu lists your saved video playlists. Play one from the top, shuffle it, or start from any title; stopping returns to the playlist with **Resume playlist** selected.
+- **Add to queue** on a movie or episode page builds a lineup. **View queue** reorders, removes and starts titles, and playing something else in between returns to the title you interrupted.
+- During playback, press Down on the video (twice with the controls showing) to see the queue and jump to another title.
+- The queue lasts until you finish it, switch profile or server, or exit the app. Your saved Plex playlists are never changed.
+- With **Show beta features** off, nothing changes.
+
+Reuses the previous release’s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. Update through **Options > Updates**, or use the beta installer.
+
 # MisterZine Plex Core 0.1.0-beta.41
 
 Fixes a picture shifted to the left or cut off at the left edge when using MiSTer Direct Video with RetroTINK 4K Auto-Crop enabled. Open **Options > Updates** to install the new core, or use the beta installer.
