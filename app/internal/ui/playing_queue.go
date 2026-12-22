@@ -11,6 +11,10 @@ const (
 	queueFooterY  = OsdListTop + queueRows*OsdListRowH
 )
 
+// queueShown reports whether this playback offers its queue list: there is
+// a lineup, and the feature is on.
+func (p *Playing) queueShown() bool { return len(p.queue) > 0 && p.app.queueEnabled() }
+
 func (p *Playing) openQueue(fromVideo bool) {
 	first := max(0, min(p.idx-queueRows/2, len(p.queue)-queueRows))
 	p.list = &listMode{kind: moreQueue, queue: p.queue, set: p.idx, cur: p.idx,

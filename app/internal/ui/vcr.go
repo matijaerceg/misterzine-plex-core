@@ -131,7 +131,7 @@ func (p *Playing) composeStaticVCR(c *gfx.Canvas, peek, timed bool) {
 	c.PixelText(x0, y, vcrBig, vcrText, vcrShadow, vcrBig.Fit(title, w))
 	y += vcrBig.Height() + 4
 	subW := w
-	if !peek && !timed && len(p.queue) > 0 {
+	if !peek && !timed && p.queueShown() {
 		hintW := vcrSmall.Width(queueShortcut)
 		c.PixelText(x0+w-hintW, y, vcrSmall, vcrLo, vcrShadow, queueShortcut)
 		subW -= hintW + 16

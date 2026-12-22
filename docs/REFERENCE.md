@@ -39,8 +39,9 @@ primary account. Automatic sign-in uses the saved server connection at startup.
 - Home shows **Continue Watching** and a **Recently Added** row for each
   library, ending in a **See all** tile that opens the library newest first. A
   library hidden in Options has no row.
-- The menu lists Home, Search, Playlists, the movie and TV libraries, Options, Exit to
-  MiSTer menu and Patreon. **Queue** appears after Playlists when you have
+- The menu lists Home, Search, the movie and TV libraries, Options, Exit to
+  MiSTer menu and Patreon. With **Show beta features** on (see Options),
+  **Playlists** follows Search, and **Queue** appears after it when you have
   queued a title or there is a lineup from a season, shuffle or playlist.
   A long list of libraries scrolls, and the menu opens
   on the library visited last. Patreon says what a MisterZine code unlocks for
@@ -83,6 +84,10 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   hidden libraries. Right from the keyboard's last column, or **Results**,
   moves to the list; Left returns. With nothing typed the list holds the
   recent searches. Back clears the query, then leaves.
+- Playlists and the queue are in beta: the next four entries, and the
+  queue list during playback, apply with **Options > Show beta features**
+  on. With it off the app has no playlist or queue entries, and playback
+  works as it did before them.
 - **Playlists** opens the current Plex user's saved video playlists on the
   selected server. Open one to see its movies and episodes in Plex order.
   Choose **Play all**, **Shuffle**, or press OK on a title to play from there.
@@ -201,7 +206,8 @@ primary account. Automatic sign-in uses the saved server connection at startup.
   **Crop**, for any picture, **Downmix boost** and **Subtitle size** (see
   Display setup, Sound and Subtitles), each applied as soon as it changes,
   and after them:
-  - **View queue** shows what's playing and lets you jump to another title.
+  - **View queue** (with **Show beta features** on, when there is a lineup)
+    shows what's playing and lets you jump to another title.
     You can also press Down on the unobstructed video to open it directly.
     With the playback controls showing, press Down twice. Up and Down select
     a title, and Left and Right move a page. The playing position stays at
@@ -318,10 +324,11 @@ Options lists, in groups:
   **Menu dim after** (**Screensaver dim after** with a saver), which shows
   with or without a code; **Random tab in libraries** (see Controls); and
   **Home logo**.
-- **Show beta features**: shows the rows marked BETA, for features still in
-  beta. There are none at the moment; the row stays for future ones. It has
-  nothing to do with codes: the supporter extras are unlocked by a MisterZine
-  code, separately.
+- **Show beta features**: turns on the features still in beta, and shows
+  their rows marked BETA. At the moment these are **Playlists** and the
+  play queue (see Controls), which need no code; turning it off clears the
+  queue. It has nothing to do with codes: the supporter extras are unlocked
+  by a MisterZine code, separately.
 - **Switch user** and **Sign in automatically** for a Plex Home (see
   Household profiles), **Plain HTTP connections** (see Server connection),
   **Choose server again**, and **Sign out**, with the account's name.

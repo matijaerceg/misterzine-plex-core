@@ -48,7 +48,7 @@ func (p *Playing) bitrateValue(i int) string {
 // moreRows appends the new rows to More's; step is the Video bitrate step
 // picked and not yet applied (-1 for the one saved).
 func (p *Playing) moreRows(items, vals []string, step int) ([]string, []string) {
-	if len(p.queue) > 0 {
+	if p.queueShown() {
 		items = append(items, moreQueue)
 		vals = append(vals, itoa(p.idx+1)+" / "+itoa(len(p.queue)))
 	}

@@ -172,4 +172,12 @@ func (a *App) setPremiumSetting(key, value string) {
 func (a *App) accessChanged() {
 	a.loadAccess()
 	a.premiumStart()
+	if !a.queueEnabled() {
+		a.sessionQueue().clear() // nothing to come back to once its screens are gone
+	}
+	for _, s := range a.stack {
+		if d, ok := s.(*Drawer); ok {
+			d.relist(a.menuItems()) // Playlists and Queue come and go with the beta toggle
+		}
+	}
 }
