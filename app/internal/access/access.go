@@ -80,6 +80,11 @@ var (
 	// Playlists is the saved video playlists and the play queue: free,
 	// and in beta, so it shows only with Show beta features on.
 	Playlists = Feature{Beta: true}
+	// MoreScreensavers is the screensavers added in December 2026:
+	// Starfield, Bouncing lines and Flying MiSTers (Options > Screensaver).
+	// The earlier savers stay with Screensaver, so the codes that covered
+	// them still do; these three need a code covering December 2026.
+	MoreScreensavers = Feature{Premium: true, Since: 202612}
 )
 
 // Entry names a feature for the access overview and the coverage register.
@@ -97,6 +102,7 @@ func Catalog() []Entry {
 		{"playback-theme", "Playback UI theme", PlaybackTheme},
 		{"navigation-melody", "Navigation melody", NavigationMelody},
 		{"chapters", "Chapters", Chapters},
+		{"more-screensavers", "Screensavers: Starfield, Bouncing lines, Flying MiSTers", MoreScreensavers},
 	}
 }
 

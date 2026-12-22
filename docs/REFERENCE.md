@@ -743,6 +743,8 @@ ends it and opens that title. OK on **Screensaver**, **Screensaver after** or
 **Art changes every** starts the saver at once to try it. A saver never comes
 on during playback, paused or not, or while a stream starts.
 
+**Starfield** (stars coming out of the middle of the screen), **Bouncing lines** (two figures of lines bouncing around it, leaving fading copies behind) and **Flying MiSTers** (a flock of MiSTers crossing it) are later savers, and need a code covering December 2026. The **Screensaver** row shows them to everyone who has the screensavers, with a star after the name, greyed while the card's code stops short of them: OK on the row then opens the code entry, and the DVD logo comes on in their place.
+
 The dimming row reads **Menu dim after** with Screensavers off or without a
 code: the menus dim once they have waited that long since the last press
 (Never, 1, 3, 5, 10, 15 or 30 minutes, 3 by default). With a saver running it
