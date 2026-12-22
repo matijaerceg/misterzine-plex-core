@@ -594,6 +594,10 @@ edge and show the available movement directions; they are not alignment targets.
 On Aspect ratio, make the square as wide as it is tall, with a round circle.
 If it already looks right, leave it as it is; a ruler or tape measure is optional.
 OK selects the next step, the D-pad adjusts it, and Back saves and leaves.
+An edge pushed out as far as it will go is back where it was before
+calibration. Once a calibration is saved, **Options > Clear video calibration**
+removes all of it, the width correction included, and video plays where it did
+before.
 The saved edges and width
 correction also move video playback on a core that supports it (interface 1.2
 or later, which the core shipped with the app does); menus are unaffected. On

@@ -94,13 +94,15 @@ func (o *Options) items() []option {
 		items = slices.Insert(items, 3, row) // after the skip buttons
 	}
 	items = o.app.libraryOptions(items)
-	items = append(items, []option{
-		optionGap(),
-		{label: o.app.calibrationLabel(), do: func() { o.app.Push(NewCalibrate(o.app)) }},
-		{label: "Video crop", val: func() string { return cfg.Crop.Label() }, step: func(d int) {
-			cfg.Crop = Crops[max(0, min(len(Crops)-1, cfg.Crop.index()+d))].Mode
-		}, at: func() (int, int) { return cfg.Crop.index(), len(Crops) }},
-	}...)
+	items = append(items, optionGap(),
+		option{label: o.app.calibrationLabel(), do: func() { o.app.Push(NewCalibrate(o.app)) }})
+	if cfg.Geometry.Calibrated() {
+		// only while there is one to clear
+		items = append(items, option{label: ClearCalibration, do: o.clearCalibration})
+	}
+	items = append(items, option{label: "Video crop", val: func() string { return cfg.Crop.Label() }, step: func(d int) {
+		cfg.Crop = Crops[max(0, min(len(Crops)-1, cfg.Crop.index()+d))].Mode
+	}, at: func() (int, int) { return cfg.Crop.index(), len(Crops) }})
 	for _, w := range o.app.Display.Warnings(o.app.coreOutput()) {
 		items = append(items, option{label: w.label, val: func() string { return w.value }, do: func() { o.app.Push(NewDisplayNote(o.app, w)) }})
 	}
@@ -317,6 +319,25 @@ func (o *Options) Key(ev input.Event, now time.Time) {
 		next := o.items()
 		o.cur = onOption(next, labelledOption(next, it.label, o.cur))
 	}
+}
+
+// ClearCalibration is the Options row that undoes the video calibration.
+const ClearCalibration = "Clear video calibration"
+
+// clearCalibration puts video back where it goes without a calibration:
+// every edge at the raster's, no width correction. Its own row goes with the
+// calibration, so the cursor moves up to the calibration's.
+func (o *Options) clearCalibration() {
+	cfg := o.app.Cfg
+	before := cfg.Geometry
+	cfg.Geometry = Geometry{}
+	if err := cfg.Save(); err != nil {
+		o.app.Log.Printf("config: %v", err)
+		cfg.Geometry = before
+		o.app.Notice, o.app.NoticeAt = saveFailed, time.Now()
+		return
+	}
+	o.cur = labelledOption(o.items(), o.app.calibrationLabel(), o.cur)
 }
 
 // labelledOption is the row of items labelled label, or cur when no row is.

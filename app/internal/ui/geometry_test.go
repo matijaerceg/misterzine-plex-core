@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,6 +133,26 @@ func TestCalibrateKeepsLeftAndRightEdgesPastTheBlankedLineEnds(t *testing.T) {
 	press(s, input.Enter, input.Enter, input.Left, input.Right) // left: out stops at the end, then in 2
 	if s.g != (Geometry{Left: LineEndLeft + 2, Right: LineEndRight + 2, Width: 1000}) {
 		t.Fatalf("edges at %+v", s.g)
+	}
+	// pushed back out as far as it goes, an edge is the raster's own again,
+	// though the screen still shows it at the line end
+	press(s, input.Left)                                         // left: out to its end
+	press(s, input.Enter, input.Enter, input.Enter, input.Right) // right: out to its end
+	if s.g != (Geometry{Width: 1000}) || s.pastEnds(s.g) != shown {
+		t.Fatalf("edges pushed back out are %+v, shown as %+v", s.g, s.pastEnds(s.g))
+	}
+	a.Push(s)
+	a.key(input.Event{Key: input.Back}, time.Now())
+	if got := a.VideoGeometry(); got != "0,0,0,0,1000" || a.Cfg.Geometry.Calibrated() {
+		t.Fatalf("edges pushed back out saved %q", got)
+	}
+	// edges an older version saved at the line ends, which it could not get
+	// past: one push out
+	a.Cfg.Geometry = Geometry{Left: LineEndLeft, Right: LineEndRight, Width: 1000}
+	s = NewCalibrate(a)
+	press(s, input.Enter, input.Right, input.Enter, input.Enter, input.Left)
+	if s.g != (Geometry{Width: 1000}) {
+		t.Fatalf("edges saved at the line ends pushed out to %+v", s.g)
 	}
 	// an area saved further in opens as it was
 	a.Cfg.Geometry = Geometry{Left: 30, Right: 20, Width: 1000}
@@ -299,6 +320,40 @@ func TestCalibrateBackSavesAndLeaves(t *testing.T) {
 	again := NewCalibrate(a)
 	if d := squareWidth(again.sqW, again.sqH) - saved.Width; d < -4 || d > 4 {
 		t.Fatalf("reopened square %dx%d is width %d, saved %d", again.sqW, again.sqH, squareWidth(again.sqW, again.sqH), saved.Width)
+	}
+}
+
+func TestOptionsClearsASavedCalibration(t *testing.T) {
+	a, _ := calibrateApp(t)
+	a.Pop() // back on Options
+	o := a.top().(*Options)
+	row := func(label string) int {
+		return slices.IndexFunc(o.items(), func(it option) bool { return it.label == label })
+	}
+	if row(ClearCalibration) >= 0 {
+		t.Fatal("nothing is calibrated, yet Options offers to clear it")
+	}
+	// a width correction alone is a calibration too
+	for _, g := range []Geometry{{Left: 22, Right: 20, Width: 938}, {Width: 1010}, {Top: 2}} {
+		a.Cfg.Geometry = g
+		if err := a.Cfg.Save(); err != nil {
+			t.Fatal(err)
+		}
+		at := row(ClearCalibration)
+		if at < 0 || at != row(a.calibrationLabel())+1 {
+			t.Fatalf("%+v: clear row at %d, calibration row at %d", g, at, row(a.calibrationLabel()))
+		}
+		o.cur = at
+		a.key(input.Event{Key: input.Enter}, time.Now())
+		if a.Cfg.Geometry.Calibrated() || a.VideoGeometry() != "0,0,0,0,1000" {
+			t.Fatalf("%+v cleared to %+v, player gets %q", g, a.Cfg.Geometry, a.VideoGeometry())
+		}
+		if saved := LoadConfig(a.Cfg.path).Geometry; saved.Calibrated() {
+			t.Fatalf("%+v: the settings file still holds %+v", g, saved)
+		}
+		if row(ClearCalibration) >= 0 || o.cur != row(a.calibrationLabel()) {
+			t.Fatalf("%+v: clear row still at %d, cursor %d, calibration row %d", g, row(ClearCalibration), o.cur, row(a.calibrationLabel()))
+		}
 	}
 }
 

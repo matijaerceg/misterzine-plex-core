@@ -44,6 +44,10 @@ func (g Geometry) Normal() Geometry {
 	return g
 }
 
+// Calibrated reports that g moves video from where it goes untouched: an
+// edge in from the raster's, or a width correction.
+func (g Geometry) Calibrated() bool { return g.Normal() != Geometry{Width: 1000} }
+
 // Env is the worker's --geometry argument.
 func (g Geometry) Env() string {
 	g = g.Normal()
@@ -123,9 +127,12 @@ func (a *App) calibrationLabel() string {
 // The core leaves the first 12 and the last 8 pixels of every line black in
 // 480i and 240p (the PlexCRT core did; unverified on the H.264 core), so an
 // edge placed inside them could not be seen. The calibration shows the left and right
-// edges past them, and an edge the user moves is saved past its end. An edge
-// left alone keeps its saved value: the geometry is shared with 480p, and a
-// picture area that reaches into the ends only loses what the core blanks.
+// edges past them, and an edge the user moves in is saved past its end. An
+// edge left alone keeps its saved value: the geometry is shared with 480p, and
+// a picture area that reaches into the ends only loses what the core blanks.
+// An edge pushed back out as far as it goes is saved as 0, the raster's own
+// edge, where it was before anyone moved it: the uncalibrated picture can
+// always be had again.
 const (
 	LineEndLeft  = 12
 	LineEndRight = 8
@@ -242,11 +249,17 @@ func (s *Calibrate) Key(ev input.Event, now time.Time) {
 		}
 	}
 	*g = g.Normal()
-	switch s.sel { // a moved edge stays past its blanked line end
+	// a moved edge stays past its blanked line end; pushed out to that end
+	// it is the raster's own edge again (pastEnds still shows it at the end)
+	switch s.sel {
 	case calLeft:
-		g.Left = max(g.Left, s.endL)
+		if g.Left <= s.endL {
+			g.Left = 0
+		}
 	case calRight:
-		g.Right = max(g.Right, s.endR)
+		if g.Right <= s.endR {
+			g.Right = 0
+		}
 	}
 }
 
