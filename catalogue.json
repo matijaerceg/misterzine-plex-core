@@ -42,16 +42,26 @@
         "sha256": "23d97bcd4ae1b46e50eff98abe48a5e96792a7dbfecce83172724ce6f9a79ee5",
         "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v0.1.0-beta.41/MisterZine-Plex-Core-Source-beta-0.1.0-beta.41.zip"
       }
+    },
+    "public": {
+      "id": "public-1.0.0",
+      "version": "1.0.0",
+      "channel": "public",
+      "notes": "# MisterZine Plex Core 1.0.0\n\nThe first stable release.\n\n- Playback is free: nothing needs a code to play, and the BETA mark is gone. A MisterZine code from Patreon unlocks the supporter extras, and a code already entered keeps working.\n- New supporter screensavers under **Options > Screensaver**: **Starfield**, **Bouncing lines** and **Flying MiSTers**. Any MisterZine code unlocks them, so a card that already has the screensavers has these three too.\n- **Options > Clear video calibration** puts the picture back where it was before any calibration. Pushing every edge back out in **Video calibration** does the same.\n- New, in beta: saved Plex video playlists and a play queue. Turn on **Options > Show beta features** to try them.\n- **Playlists** in the menu lists your saved video playlists. Play one from the top, shuffle it, or start from any title; stopping returns to the playlist with **Resume playlist** selected.\n- **Add to queue** on a movie or episode page builds a lineup. **View queue** reorders, removes and starts titles, and playing something else in between returns to the title you interrupted.\n- During playback, press Down on the video (twice with the controls showing) to see the queue and jump to another title.\n- The queue lasts until you finish it, switch profile or server, or exit the app. Your saved Plex playlists are never changed.\n- With **Show beta features** off, nothing changes.\n\nReuses the previous release\u2019s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. A beta install updates to it through **Options > Updates**; a new install uses `MisterZine-Plex-Install-Public.sh`.\n\nVerified on MiSTer Pi with playlist play, shuffle, resume and jumps, queue add, reorder, remove and clear, a server stream that ended early, and ordinary playback with the option off.\n",
+      "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.0/MisterZine-Plex-Core-public-1.0.0.zip",
+      "db_url": "https://raw.githubusercontent.com/matijaerceg/misterzine-plex-core/distribution/public.json.zip",
+      "size": 14500796,
+      "sha256": "6137d619ba222e25b7ceddacf3c744c6e94fc5eb440bfd435df9734e8c185e24",
+      "access": null,
+      "source": {
+        "filename": "MisterZine-Plex-Core-Source-public-1.0.0.zip",
+        "size": 140250574,
+        "sha256": "e4aefbca4938b6bc1afaa8e1b18bd6997fd1021ea6adc91bae32cd2a4486c0cb",
+        "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.0/MisterZine-Plex-Core-Source-public-1.0.0.zip"
+      }
     }
   },
   "legacy_pin": [
     "beta"
-  ],
-  "memos": [
-    {
-      "id": "2026-10-beta28",
-      "title": "Welcome to beta 28 and up",
-      "text": "Beta 28 and up move the core to Ben Owen's new H.264 decoder. If the in-app update showed this as beta 27.1, the update automatically bumped you to beta 28 or newer. Thanks for testing! -Matija"
-    }
   ]
 }
