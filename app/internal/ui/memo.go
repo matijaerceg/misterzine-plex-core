@@ -25,7 +25,7 @@ var memos = []memo{
 	{
 		ID:    "2026-12-stable-1.0",
 		Title: "Welcome to 1.0",
-		Text:  "This is the first stable release. Playback is free now and needs no code. A MisterZine code from Patreon unlocks the supporter extras, and a code you have already entered keeps working. Thanks to everyone who tested the betas! -Matija",
+		Text:  "This is the first public stable release. Thanks to everyone who supports this work on patreon.com/MisterZine, it really means a lot, and there's lots more in the pipe! -Matija",
 	},
 }
 
