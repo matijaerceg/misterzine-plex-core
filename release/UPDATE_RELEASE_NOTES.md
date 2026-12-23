@@ -3,7 +3,7 @@
 The first stable release.
 
 - Playback is free: nothing needs a code to play, and the BETA mark is gone. A MisterZine code from Patreon unlocks the supporter extras, and a code already entered keeps working.
-- New supporter screensavers under **Options > Screensaver**: **Starfield**, **Bouncing lines** and **Flying MiSTers**. They need a code covering December 2026; an earlier code keeps everything it already unlocked, and shows these three with a greyed star.
+- New supporter screensavers under **Options > Screensaver**: **Starfield**, **Bouncing lines** and **Flying MiSTers**. Any MisterZine code unlocks them, so a card that already has the screensavers has these three too.
 - **Options > Clear video calibration** puts the picture back where it was before any calibration. Pushing every edge back out in **Video calibration** does the same.
 - New, in beta: saved Plex video playlists and a play queue. Turn on **Options > Show beta features** to try them.
 - **Playlists** in the menu lists your saved video playlists. Play one from the top, shuffle it, or start from any title; stopping returns to the playlist with **Resume playlist** selected.
