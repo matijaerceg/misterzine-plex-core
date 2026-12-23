@@ -1302,14 +1302,23 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(cat['current']['public']['id'], 'later')
         self.assertEqual(catalogue.offered(cat, 'public')['id'], 'later')
         self.assertIn('--channel public', (self.fixture / 'two/MisterZine-Plex-Install-Public.sh').read_text())
-        # A beta publish leaves both public entries alone and is mirrored to the legacy slot.
+        # A beta publish leaves both public entries alone. It gets no legacy
+        # entry: the cards that read that slot cannot install it, and reach
+        # it through the frozen release.
         _, early, _ = self.release('early', 'beta')
         build_distribution.build(early, 'v1.1.0-beta.1', 'Early', self.fixture / 'three', cat)
         cat = written(self.fixture / 'three')
         self.assertEqual((cat['releases']['public'], cat['current']['public']['id']), (frozen, 'later'))
-        self.assertEqual(cat['releases']['beta'], cat['current']['beta'])
+        self.assertEqual(set(cat['releases']), {'public'})
+        self.assertEqual(catalogue.offered(cat, 'beta')['id'], 'early')
+        self.assertTrue((self.fixture / 'three/MisterZine-Plex-Install-Beta.sh').exists())
+        # Nor does a later one, and an entry left there by older tooling goes.
+        _, second, _ = self.release('second', 'beta')
+        stale = dict(cat, releases=dict(cat['releases'], beta=cat['current']['beta']))
+        build_distribution.build(second, 'v1.1.0-beta.2', 'Second', self.fixture / 'three-b', stale)
+        self.assertEqual(set(written(self.fixture / 'three-b')['releases']), {'public'})
         # A pinned channel whose legacy entry has gone missing is refused.
-        broken = dict(cat, releases={'beta': cat['releases']['beta']})
+        broken = dict(cat, releases={})
         with self.assertRaises(ValueError):
             build_distribution.build(later, 'v1.0.1', 'Later', self.fixture / 'four', broken)
 

@@ -1,5 +1,10 @@
-# MisterZine Plex Core 0.1.0-beta.42
+# MisterZine Plex Core 1.0.0
 
+The first stable release.
+
+- Playback is free: nothing needs a code to play, and the BETA mark is gone. A MisterZine code from Patreon unlocks the supporter extras, and a code already entered keeps working.
+- New supporter screensavers under **Options > Screensaver**: **Starfield**, **Bouncing lines** and **Flying MiSTers**. They need a code covering December 2026; an earlier code keeps everything it already unlocked, and shows these three with a greyed star.
+- **Options > Clear video calibration** puts the picture back where it was before any calibration. Pushing every edge back out in **Video calibration** does the same.
 - New, in beta: saved Plex video playlists and a play queue. Turn on **Options > Show beta features** to try them.
 - **Playlists** in the menu lists your saved video playlists. Play one from the top, shuffle it, or start from any title; stopping returns to the playlist with **Resume playlist** selected.
 - **Add to queue** on a movie or episode page builds a lineup. **View queue** reorders, removes and starts titles, and playing something else in between returns to the title you interrupted.
@@ -7,7 +12,7 @@
 - The queue lasts until you finish it, switch profile or server, or exit the app. Your saved Plex playlists are never changed.
 - With **Show beta features** off, nothing changes.
 
-Reuses the previous release’s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. Update through **Options > Updates**, or use the beta installer.
+Reuses the previous release’s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. A beta install updates to it through **Options > Updates**; a new install uses `MisterZine-Plex-Install-Public.sh`.
 
 Verified on MiSTer Pi with playlist play, shuffle, resume and jumps, queue add, reorder, remove and clear, a server stream that ended early, and ordinary playback with the option off.
 

@@ -46,7 +46,7 @@ with that message.
 CRT output is 480i or PAL 576i, with optional 240p/288p playback. HDMI supports
 480p, 576p and native output. Choose them in the core's OSD.
 
-This is unstable beta software. It talks to your real Plex account: playback,
+It talks to your real Plex account: playback,
 watched marks and resume points change your library, and a bug could change
 them wrongly. Use it at your own risk; no responsibility is taken for what it
 does to your library or your MiSTer.

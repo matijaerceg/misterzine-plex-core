@@ -100,7 +100,12 @@ def build(package, tag, notes, out, previous=None, source_archive=None, pin_lega
         # The channel database is rewritten by every publish; a frozen entry
         # points at this release's own database asset instead.
         legacy = dict(release, db_url=base + 'release-db.json.zip') if pin_legacy else release
-        cat['releases'][channel] = legacy
+        if pin_legacy or not pins:
+            cat['releases'][channel] = legacy
+        # Otherwise another channel's entry is frozen for cards that cannot
+        # install this package, and this channel has no frozen entry of its
+        # own: it gets no legacy entry, so those cards are offered only the
+        # frozen release and reach this one from there.
         if pin_legacy:
             pins.append(channel)
     if pins:

@@ -23,14 +23,9 @@ type memo struct {
 // id; the first one not yet dismissed is the one shown.
 var memos = []memo{
 	{
-		ID:    "2026-10-stable-soon",
-		Title: "Close to stable release!",
-		Text:  "We're close to a stable first release. Thanks for your support and issue reports so far! If you run into anything, please report it on Discord, GitHub or the MiSTer forum. -Matija",
-	},
-	{
-		ID:    "2026-10-beta28",
-		Title: "Welcome to beta 28 and up",
-		Text:  "Beta 28 and up move the core to Ben Owen's new H.264 decoder. If the in-app update showed this as beta 27.1, the update automatically bumped you to beta 28 or newer. Thanks for testing! -Matija",
+		ID:    "2026-12-stable-1.0",
+		Title: "Welcome to 1.0",
+		Text:  "This is the first stable release. Playback is free now and needs no code. A MisterZine code from Patreon unlocks the supporter extras, and a code you have already entered keeps working. Thanks to everyone who tested the betas! -Matija",
 	},
 }
 

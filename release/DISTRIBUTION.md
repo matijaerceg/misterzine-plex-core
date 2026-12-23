@@ -106,8 +106,10 @@ channel from `current` when it is there and fall back to `releases` otherwise,
 so a catalogue written before `current` existed stays valid. The same release
 ID may appear in both slots, but not twice in one.
 
-Each publish writes its release to `current` and, unless the channel is
-listed in `legacy_pin`, to `releases` too. Publish the bridge release
+Each publish writes its release to `current`, and to `releases` too while no
+channel is listed in `legacy_pin`. Once one is, a channel without a frozen
+entry of its own gets none: old cards are offered only the frozen release and
+reach the other channel after installing it. Publish the bridge release
 (0.1.0-beta.27.1) with `--pin-legacy`: its `releases` entry is then frozen and
 the channel is added to `legacy_pin`. The frozen entry points at that
 release's own `release-db.json.zip` asset rather than the channel database,
