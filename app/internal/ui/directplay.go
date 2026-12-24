@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"os/exec"
 	"time"
@@ -221,16 +222,97 @@ func (s *Session) smallOpenRetryLocked(err error) bool {
 	return true
 }
 
+// serverRefused reports whether a start failed with the server's answer (a
+// refusal, or no stream on offer) and not on the way to it: a server that
+// cannot be reached fails the same with or without a subtitle.
+func serverRefused(err error) bool {
+	var ne net.Error
+	return err != nil && !errors.As(err, &ne)
+}
+
+// loseSubtitle gives up a text track the server was to burn in, when this
+// session has shown no picture with it: the track is remembered as lost
+// (Player.LoseSubtitle), so the next request leaves it out and the app
+// says so, and the session notes that the stream without it is on trial
+// (failSubtitleTrial). It reports whether it did; a picture track, or a
+// burn-in that has worked, is not the app's to give up. opMu is held.
+func (s *Session) loseSubtitle(id string) bool {
+	if id == "" || id == "-1" || s.p.LoseSubtitle == nil {
+		return false
+	}
+	s.mu.Lock()
+	shown := s.burnShown == id
+	s.mu.Unlock()
+	if shown {
+		return false
+	}
+	for _, st := range s.item.Subs {
+		if st.ID == id && st.Text {
+			s.p.LoseSubtitle(s.item.RatingKey, id, true)
+			s.mu.Lock()
+			s.subTrial = id
+			s.mu.Unlock()
+			return true
+		}
+	}
+	return false
+}
+
+// failSubtitleTrial closes a trial loseSubtitle opened that is still open
+// (a picture closes it: updateLocked). A stream that failed without the
+// subtitle too says nothing about the subtitle, so the track is no longer
+// held as lost and its next start tries the burn-in again.
+func (s *Session) failSubtitleTrial() {
+	s.mu.Lock()
+	id := s.subTrial
+	s.subTrial = ""
+	s.mu.Unlock()
+	if id != "" && s.p.LoseSubtitle != nil {
+		s.p.LoseSubtitle(s.item.RatingKey, id, false)
+	}
+}
+
+// subtitleFallbackLocked starts a stream again without the text subtitle
+// the server was to burn in, when its worker could not open it (jfplay
+// exit 4) or was sent nothing (exit 8) before any picture: a server that
+// refuses a subtitle's file may fail to burn it in as well, and the film
+// then plays without it, as it did before the app asked for the burn-in.
+// It runs once a track (loseSubtitle), after the other retries have
+// passed. It reports whether it took over the worker's exit; opMu is held.
+func (s *Session) subtitleFallbackLocked(err error) bool {
+	code := workerExitCode(err)
+	if code != workerExitOpenFailed && code != workerExitOpenTimeout {
+		return false
+	}
+	s.mu.Lock()
+	off := s.started || s.closing || s.stopRequested
+	s.mu.Unlock()
+	burn := s.burned
+	if off || !s.loseSubtitle(burn) {
+		return false
+	}
+	s.restartLocked(0, "the stream with subtitle "+burn+" burned in did not open (jfplay exit %d); restarting at %.3f s without it", code)
+	return true
+}
+
 // restartTranscodeLocked starts the session's item again as a transcode at
-// the finished worker's position, logging why: a format taking args and
-// then the position. A wait above zero gives the server that long before the
-// new decision, unless playback is stopped meanwhile. opMu is held.
+// the finished worker's position (restartLocked). opMu is held.
 func (s *Session) restartTranscodeLocked(wait time.Duration, why string, args ...any) {
+	s.mu.Lock()
+	s.forceTranscode = true
+	s.mu.Unlock()
+	s.restartLocked(wait, why, args...)
+}
+
+// restartLocked starts the session's item again at the finished worker's
+// position, logging why: a format taking args and then the position. A
+// wait above zero gives the server that long before the new decision,
+// unless playback is stopped meanwhile. opMu is held.
+func (s *Session) restartLocked(wait time.Duration, why string, args ...any) {
 	s.updateLocked(false) // the worker's final position
 	s.mu.Lock()
 	ps, started := s.state, s.started
 	s.started = false
-	s.forceTranscode = true
 	s.cmd, s.cmdDone = nil, nil
 	s.mu.Unlock()
 	s.logf(why, append(args, ps.Position)...)

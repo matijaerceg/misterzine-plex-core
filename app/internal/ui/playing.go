@@ -126,10 +126,14 @@ type Playing struct {
 	subsGen  int
 	subsDone chan subtitleFetch
 	posAt    time.Time
-	subSize  int      // the size and lines of the subtitle panel last put up
-	subLines []string // (last is its key), compared without building one
-	subBox   bool     // whether that panel had the box
-	subPaint subtitlePaint
+	// the selected track the server could neither send nor burn in, and
+	// until when the screen says so (lostNotice)
+	lostFor   string
+	lostUntil time.Time
+	subSize   int      // the size and lines of the subtitle panel last put up
+	subLines  []string // (last is its key), compared without building one
+	subBox    bool     // whether that panel had the box
+	subPaint  subtitlePaint
 	// panelKey's last answer and what it was made from
 	panelFor  panelState
 	panelText string
@@ -738,11 +742,12 @@ func (p *Playing) closeList() {
 }
 
 // burnsSubtitle reports whether the server burns a subtitle into the
-// stream: a selected track the app does not draw.
+// stream: a selected track the app does not draw, unless the server could
+// not burn it in either.
 func (p *Playing) burnsSubtitle() bool {
 	for _, s := range p.item.Subs {
 		if s.Selected {
-			return !p.app.drawsSubtitle(p.item.RatingKey, s)
+			return !p.app.drawsSubtitle(p.item.RatingKey, s) && !p.app.subtitleLost(p.item.RatingKey, s.ID)
 		}
 	}
 	return false

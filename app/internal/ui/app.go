@@ -204,6 +204,9 @@ func New(c *plex.Client, out Presenter, player *Player, lg *log.Logger) *App {
 	if player != nil && player.DrawsSubtitle == nil {
 		player.DrawsSubtitle = a.drawsSubtitle
 	}
+	if player != nil && player.SubtitleLost == nil && player.LoseSubtitle == nil {
+		player.SubtitleLost, player.LoseSubtitle = a.subtitleLost, a.loseSubtitle
+	}
 	if player != nil && player.SavedStreams == nil {
 		player.SavedStreams = a.savedStreams
 	}
@@ -1342,6 +1345,9 @@ func (a *App) selectStream(it *plex.Item, kind string, i int) {
 	}
 	for k := range streams {
 		streams[k].Selected = k == i
+	}
+	if kind == "Subtitles" && id != "-1" {
+		a.retrySubtitle(it.RatingKey, id) // picked anew: a lost track gets another try
 	}
 	if a.Cfg == nil {
 		return

@@ -217,10 +217,14 @@ func subtitleDrawable(data []byte) bool {
 // subtitleMemory is the text tracks found undrawable this run, by item and
 // stream (letters the atlases lack, a fetch the server refused, a file
 // without cues): the server burns them in, from their next start on
-// without the app fetching them first.
+// without the app fetching them first. lost are those of them the server
+// could not burn in either: nothing shows them, the film plays without,
+// and the playback screen says so (lostNotice) until the track is picked
+// anew (retrySubtitle).
 type subtitleMemory struct {
 	mu      sync.Mutex
 	undrawn map[subtitleStream]bool
+	lost    map[subtitleStream]bool
 }
 
 // subtitleStream is a track of an item: a key that is looked up every
@@ -247,6 +251,82 @@ func (a *App) undrawable(ratingKey, id string) {
 		a.subtitles.undrawn = map[subtitleStream]bool{}
 	}
 	a.subtitles.undrawn[subtitleStream{ratingKey, id}] = true
+}
+
+// subtitleLost reports whether a track is one the server could neither
+// send nor burn in (Player.SubtitleLost).
+func (a *App) subtitleLost(ratingKey, id string) bool {
+	a.subtitles.mu.Lock()
+	defer a.subtitles.mu.Unlock()
+	return a.subtitles.lost[subtitleStream{ratingKey, id}]
+}
+
+// loseSubtitle remembers a track as lost, or takes that back when the
+// stream failed without it too (Player.LoseSubtitle). It runs on the
+// session's goroutines.
+func (a *App) loseSubtitle(ratingKey, id string, lost bool) {
+	a.subtitles.mu.Lock()
+	if lost {
+		if a.subtitles.lost == nil {
+			a.subtitles.lost = map[subtitleStream]bool{}
+		}
+		a.subtitles.lost[subtitleStream{ratingKey, id}] = true
+	} else {
+		delete(a.subtitles.lost, subtitleStream{ratingKey, id})
+	}
+	a.subtitles.mu.Unlock()
+	if a.Log == nil {
+		return
+	}
+	if lost {
+		a.Log.Printf("subtitles: the server did not burn track %s in either; playing without it", id)
+	} else {
+		a.Log.Printf("subtitles: the stream failed without track %s too; its burn-in is tried again next time", id)
+	}
+}
+
+// retrySubtitle forgets what the run learned about a lost track when the
+// user picks it anew: it is fetched again, and burned in again if need be.
+func (a *App) retrySubtitle(ratingKey, id string) {
+	a.subtitles.mu.Lock()
+	defer a.subtitles.mu.Unlock()
+	k := subtitleStream{ratingKey, id}
+	if a.subtitles.lost[k] {
+		delete(a.subtitles.lost, k)
+		delete(a.subtitles.undrawn, k)
+	}
+}
+
+// subtitleLostText is what the playback screen says, where the subtitles
+// would be, of a selected track the server could neither send nor burn in,
+// for subtitleLostShow once the picture runs.
+const (
+	subtitleLostText = "The server could not provide this subtitle."
+	subtitleLostShow = 8 * time.Second
+)
+
+var subtitleLostLines = []string{subtitleLostText}
+
+// lostNotice reports whether the notice of a lost track is due now: for
+// subtitleLostShow from the first field it could show in, once for each
+// time the selected track is found lost.
+func (p *Playing) lostNotice(now time.Time) bool {
+	id := ""
+	for _, s := range p.item.Subs {
+		if s.Selected && p.app.subtitleLost(p.item.RatingKey, s.ID) {
+			id = s.ID
+		}
+	}
+	if id != p.lostFor {
+		p.lostFor, p.lostUntil = id, time.Time{}
+	}
+	if id == "" {
+		return false
+	}
+	if p.lostUntil.IsZero() {
+		p.lostUntil = now.Add(subtitleLostShow)
+	}
+	return now.Before(p.lostUntil)
 }
 
 // The drawn subtitles' look.
@@ -562,7 +642,13 @@ func (p *Playing) burnInstead(id string) {
 // last report while it plays, so a cue comes and goes on its frame rather
 // than up to a report late.
 func (p *Playing) subtitleLines(now time.Time) []string {
-	if len(p.subs) == 0 || p.wait != nil || p.ending || !p.seekAt.IsZero() {
+	if p.wait != nil || p.ending || !p.seekAt.IsZero() {
+		return nil
+	}
+	if p.lostNotice(now) {
+		return subtitleLostLines
+	}
+	if len(p.subs) == 0 {
 		return nil
 	}
 	t := p.pos
