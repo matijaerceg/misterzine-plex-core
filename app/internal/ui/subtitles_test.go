@@ -364,6 +364,69 @@ func TestPlayingFetchesTextSubtitles(t *testing.T) {
 	}
 }
 
+// A text track the server will not send, or sends with text but no cue the
+// app can read, is handed back to the server with one restart and not
+// fetched again; a track that comes empty is left as it is.
+func TestPlayingBurnsSubtitlesItCannotFetch(t *testing.T) {
+	for _, tc := range []struct {
+		name, id string
+		burn     bool
+	}{{"refused", "5", true}, {"no cues", "6", true}, {"empty", "7", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			requests := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				requests++
+				mu.Unlock()
+				switch r.URL.Path {
+				case "/library/streams/6":
+					_, _ = w.Write([]byte("<html><body>Not a subtitle file</body></html>\n"))
+				case "/library/streams/7":
+					_, _ = w.Write([]byte("\r\n"))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			fetched := func() int { mu.Lock(); defer mu.Unlock(); return requests }
+			p, c, sent, now := subtitledPlaying(t)
+			p.app.Plex = testClient(srv.URL, "synthetic-token", t.TempDir())
+			p.item.Subs = []plex.Stream{{ID: tc.id, Title: "English", Text: true, Selected: true}}
+			p.subsFor, p.subs = "", nil
+			deadline := time.Now().Add(3 * time.Second)
+			for (fetched() == 0 || tc.burn && len(*sent) == 0) && time.Now().Before(deadline) {
+				tickAt(p, c, now)
+				time.Sleep(5 * time.Millisecond)
+			}
+			// the answer is in by now, or on its way: give it its ticks
+			for i := 0; i < 20; i++ {
+				tickAt(p, c, now)
+				time.Sleep(5 * time.Millisecond)
+			}
+			if fetched() != 1 {
+				t.Fatalf("%d requests for the track, want 1", fetched())
+			}
+			if len(p.subs) != 0 {
+				t.Fatalf("cues from a track without any: %+v", p.subs)
+			}
+			drawn := p.app.drawsSubtitle("film", p.item.Subs[0])
+			if !tc.burn {
+				if len(*sent) != 0 || !drawn || p.subsFor != tc.id {
+					t.Fatalf("an empty track sent %q (drawn %v, fetched for %q), want it left alone", *sent, drawn, p.subsFor)
+				}
+				return
+			}
+			if len(*sent) != 1 || (*sent)[0] != "tracks -1 "+tc.id+" 600" {
+				t.Fatalf("sent %q, want one restart with the track", *sent)
+			}
+			if drawn || p.subsFor != "" {
+				t.Fatalf("the track was not left to the server (drawn %v, fetched for %q)", drawn, p.subsFor)
+			}
+		})
+	}
+}
+
 // A text track the app draws leaves the stream free to play as stored;
 // switching between drawn tracks or turning them off keeps the stream, and
 // a picture or ASS/SSA track is burned into a transcode with a restart.

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"slices"
 	"sort"
 	"strconv"
@@ -214,8 +215,9 @@ func subtitleDrawable(data []byte) bool {
 }
 
 // subtitleMemory is the text tracks found undrawable this run, by item and
-// stream: the server burns them in, from their next start on without the
-// app fetching them first.
+// stream (letters the atlases lack, a fetch the server refused, a file
+// without cues): the server burns them in, from their next start on
+// without the app fetching them first.
 type subtitleMemory struct {
 	mu      sync.Mutex
 	undrawn map[subtitleStream]bool
@@ -509,8 +511,11 @@ func (p *Playing) syncSubtitles() {
 }
 
 // takeSubtitles applies the fetches that have come back: the cues of the
-// track still wanted. A track in letters the atlases lack is remembered
-// and the stream restarts with the server burning it in.
+// track still wanted. A track the app cannot draw after all is handed back
+// to the server (burnInstead): one the server would not send (a refused or
+// failed fetch), one in letters the atlases lack, and one that came with
+// text but no cue the app can read. A track that came empty has nothing to
+// burn in, and stays as it is.
 func (p *Playing) takeSubtitles() {
 	for {
 		select {
@@ -519,21 +524,36 @@ func (p *Playing) takeSubtitles() {
 				continue
 			}
 			if r.err != nil {
-				p.app.Log.Printf("subtitles: %v", r.err)
+				p.app.Log.Printf("subtitles: %v; the server burns track %s in", r.err, r.id)
+				p.burnInstead(r.id)
 				continue
 			}
 			if !subtitleDrawable(r.data) {
 				p.app.Log.Printf("subtitles: track %s is in letters the app cannot draw; the server burns it in", r.id)
-				p.app.undrawable(p.item.RatingKey, r.id)
-				p.subsFor = ""
-				p.restartTracks()
+				p.burnInstead(r.id)
 				continue
 			}
-			p.subs = parseSRT(r.data)
+			cues := parseSRT(r.data)
+			if len(cues) == 0 && len(bytes.TrimSpace(r.data)) > 0 {
+				p.app.Log.Printf("subtitles: track %s came as %d bytes with no cue the app can read; the server burns it in", r.id, len(r.data))
+				p.burnInstead(r.id)
+				continue
+			}
+			p.app.Log.Printf("subtitles: track %s drawn by the app, %d cues", r.id, len(cues))
+			p.subs = cues
 		default:
 			return
 		}
 	}
+}
+
+// burnInstead leaves a text track to the server for the rest of the app's
+// run: it is remembered as one the app does not draw, and the stream
+// restarts where it is with the server burning the track in.
+func (p *Playing) burnInstead(id string) {
+	p.app.undrawable(p.item.RatingKey, id)
+	p.subsFor = ""
+	p.restartTracks()
 }
 
 // subtitleLines is what the drawn track shows now, nil for nothing: not

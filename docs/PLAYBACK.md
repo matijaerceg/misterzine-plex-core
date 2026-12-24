@@ -195,20 +195,7 @@ Extra large (200%). For drawn subtitles, Normal is 22-pixel type on the
 show at once. A change applies from the next subtitle painted, without a
 restart.
 
-ASS/SSA subtitles are always burned into the video by the server, preserving
-their styling, positioning, karaoke effects and drawings instead of converting
-them to plain text. This applies to embedded and external tracks, even when
-Plex offers a subtitle download key. Picture subtitles (PGS, VobSub, DVB), and
-text tracks the server does not serve as a file, are burned in too. The app requests a
-transcode with that track selected on the part and the subtitle size;
-changing the size of a burned-in track starts the transcode over. The overlay
-fonts cover ASCII; Latin letters with accents (Latin-1 and Latin Extended-A)
-are drawn as their base letters. A text track in which more than one letter in
-twenty falls outside them (Cyrillic, Greek, Arabic, CJK and other scripts) is
-handed back to the server to burn in as well, with one restart, and is burned
-in from the start for the rest of the app's run. Cropping can cut burned-in
-subtitles. Changing to or from a burned-in track restarts the stream; track
-changes preserve the position and pause state.
+ASS/SSA subtitles are always burned into the video by the server, preserving their styling, positioning, karaoke effects and drawings instead of converting them to plain text. This applies to embedded and external tracks, even when Plex offers a subtitle download key. Picture subtitles (PGS, VobSub, DVB), and text tracks the server does not serve as a file, are burned in too. The app requests a transcode with that track selected on the part and the subtitle size; changing the size of a burned-in track starts the transcode over. The overlay fonts cover ASCII; Latin letters with accents (Latin-1 and Latin Extended-A) are drawn as their base letters. A text track in which more than one letter in twenty falls outside them (Cyrillic, Greek, Arabic, CJK and other scripts) is handed back to the server to burn in as well, with one restart, and is burned in from the start for the rest of the app's run. The same happens to a text track the app cannot fetch (the server refuses the request, or it fails) and to one that arrives with text but no cue the app can read; the log's `subtitles:` line gives the reason. A track that arrives empty is left alone. Cropping can cut burned-in subtitles. Changing to or from a burned-in track restarts the stream; track changes preserve the position and pause state.
 
 ## Worker interface
 
