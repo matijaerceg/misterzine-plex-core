@@ -253,7 +253,8 @@ came late and the display's re-anchors, the position, the queued audio, the
 seconds read ahead, and whether playback was paused, seeking or under the
 overlay: at most one line a second and 40 a playback. An `audio summary:`
 line with the totals closes the playback, taken before the core is stopped
-(stopping empties the queue, which the core counts as running empty). A
+(stopping empties the queue, which the core counts as running empty); a
+playback that plays to its end counts one, as the audio finishes. A
 transcode normally drops about 20 ms at its start, the audio that precedes
 the first picture; a summary with nothing else is a clean playback, and a
 fault heard over clean counters lies after the core's audio output. The
