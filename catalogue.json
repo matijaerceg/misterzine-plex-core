@@ -44,20 +44,20 @@
       }
     },
     "public": {
-      "id": "public-1.0.0",
-      "version": "1.0.0",
+      "id": "public-1.0.1",
+      "version": "1.0.1",
       "channel": "public",
-      "notes": "# MisterZine Plex Core 1.0.0\n\nThe first stable release.\n\n- Playback is free: nothing needs a code to play, and the BETA mark is gone. A MisterZine code from Patreon unlocks the supporter extras, and a code already entered keeps working.\n- New supporter screensavers under **Options > Screensaver**: **Starfield**, **Bouncing lines** and **Flying MiSTers**. Any MisterZine code unlocks them, so a card that already has the screensavers has these three too.\n- **Options > Clear video calibration** puts the picture back where it was before any calibration. Pushing every edge back out in **Video calibration** does the same.\n- New, in beta: saved Plex video playlists and a play queue. Turn on **Options > Show beta features** to try them.\n- **Playlists** in the menu lists your saved video playlists. Play one from the top, shuffle it, or start from any title; stopping returns to the playlist with **Resume playlist** selected.\n- **Add to queue** on a movie or episode page builds a lineup. **View queue** reorders, removes and starts titles, and playing something else in between returns to the title you interrupted.\n- During playback, press Down on the video (twice with the controls showing) to see the queue and jump to another title.\n- The queue lasts until you finish it, switch profile or server, or exit the app. Your saved Plex playlists are never changed.\n- With **Show beta features** off, nothing changes.\n\nReuses the previous release\u2019s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. A beta install updates to it through **Options > Updates**; a new install uses `MisterZine-Plex-Install-Public.sh`.\n\nVerified on MiSTer Pi with playlist play, shuffle, resume and jumps, queue add, reorder, remove and clear, a server stream that ended early, and ordinary playback with the option off.\n",
-      "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.0/MisterZine-Plex-Core-public-1.0.0.zip",
+      "notes": "# MisterZine Plex Core 1.0.1\n\n- A text subtitle the app cannot fetch or read is now handed to the server to burn into the video, instead of showing nothing. If the server cannot do that either, the video plays without it and the playback screen says so for a few seconds.\n- Reports now record how the audio played: whether it ran empty, came late or had gaps, and when. One report is then enough to tell where crackling or dropouts come from.\n\nReuses the previous release\u2019s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. Update through **Options > Updates**; a new install uses `MisterZine-Plex-Install-Public.sh`.\n\nVerified on MiSTer Pi with an in-app update from 1.0.0, ordinary playback and the audio lines in a report.\n",
+      "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.1/MisterZine-Plex-Core-public-1.0.1.zip",
       "db_url": "https://raw.githubusercontent.com/matijaerceg/misterzine-plex-core/distribution/public.json.zip",
-      "size": 14500796,
-      "sha256": "6137d619ba222e25b7ceddacf3c744c6e94fc5eb440bfd435df9734e8c185e24",
+      "size": 14508072,
+      "sha256": "f8750532c39b1f5f09bbf667d328aac9b2c619f37209f182a2921b34b2d5625b",
       "access": null,
       "source": {
-        "filename": "MisterZine-Plex-Core-Source-public-1.0.0.zip",
-        "size": 140250574,
-        "sha256": "e4aefbca4938b6bc1afaa8e1b18bd6997fd1021ea6adc91bae32cd2a4486c0cb",
-        "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.0/MisterZine-Plex-Core-Source-public-1.0.0.zip"
+        "filename": "MisterZine-Plex-Core-Source-public-1.0.1.zip",
+        "size": 140262037,
+        "sha256": "d8d7e1f4eb1d7da3903c48e3fa1297e9bf649e1493cee9a2c4f36307dcbcc558",
+        "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.1/MisterZine-Plex-Core-Source-public-1.0.1.zip"
       }
     }
   },
