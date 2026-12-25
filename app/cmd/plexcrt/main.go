@@ -164,6 +164,7 @@ func run() int {
 	player := &ui.Player{Client: client, Binary: *playerPath, Fifo: "/tmp/jfplay.ctl", LogTo: filepath.Join(os.TempDir(), "jfplay.log"),
 		Status: "/tmp/jfplay.status", Kbps: cfg.BitrateKbps, DirectPlay: cfg.DirectPlay, Boost: cfg.AudioBoostValue, SubtitleSize: cfg.SubtitleSizeValue, Hide: r.Hide}
 	player.Access = func() error { return beta.Check(filepath.Dir(*cfgPath)) }
+	player.AudioLog = func(line string) { lg.Printf("play %s", line) }
 	app := ui.New(client, r, player, lg)
 	player.Crop = app.VideoCrop
 	if r.GeometrySupported() {

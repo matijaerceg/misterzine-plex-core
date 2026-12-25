@@ -27,6 +27,9 @@ type Player struct {
 	// server.
 	Access      func() error
 	Kbps, Boost func() int
+	// AudioLog takes the worker's audio lines when a playback ends (what
+	// the core's audio counters did: audiolog.go); nil drops them.
+	AudioLog func(line string)
 	// DirectPlay reports whether a file the decoder can play is streamed as
 	// stored, read at each start (Config.DirectPlay); nil allows it. False
 	// has every stream transcoded, with "Direct play off" as the reason.
@@ -1351,6 +1354,11 @@ func (s *Session) finishLocked(err error) {
 	s.failSubtitleTrial() // no picture without the subtitle either
 	if err != nil && !stopped {
 		s.preserveFailureLog()
+	}
+	if s.p.AudioLog != nil {
+		for _, line := range audioLogLines(s.lf, audioLogMax) {
+			s.p.AudioLog(line)
+		}
 	}
 	_ = s.lf.Close()
 	s.doneOnce.Do(func() { s.Done <- err })

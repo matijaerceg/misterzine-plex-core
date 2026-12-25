@@ -14,15 +14,15 @@ LIBS := $(ROOT)/build/arm/libh264ring.a \
 	$(PREFIX)/lib/libssl.a $(PREFIX)/lib/libcrypto.a \
 	-lm -ldl -lpthread -latomic
 
-.PHONY: all clean test contract-test core-owner-test audio-boost-test seek-cache-test seek-protocol-test h264-idr-test film-speed-test direct-check-test video-geometry-test packet-pacing-test vui-timing-test size-watch-test
+.PHONY: all clean test contract-test core-owner-test audio-boost-test seek-cache-test seek-protocol-test h264-idr-test film-speed-test direct-check-test video-geometry-test packet-pacing-test vui-timing-test size-watch-test audio-watch-test
 all: jfplay
 
 # Every host test: none needs the ARM toolchain or a device.
 test: transcode-aspect-test video-bitrate-test menu-click-test contract-test core-owner-test audio-boost-test seek-cache-test seek-protocol-test h264-idr-test \
-	film-speed-test direct-check-test video-geometry-test packet-pacing-test vui-timing-test pal-diagnostic-test size-watch-test timing-watch-test
+	film-speed-test direct-check-test video-geometry-test packet-pacing-test vui-timing-test pal-diagnostic-test size-watch-test timing-watch-test audio-watch-test
 
 jfplay: jfplay.c transcode_aspect.h video_bitrate.h menu_audio.h menu_click.h menu_tone.h audio_boost.h film_speed.h h264_idr.h seek_cache.h seek_protocol.h video_geometry.h core_owner.h \
-		direct_check.h packet_pacing.h lag_watch.h timing_watch.h size_watch.h vui_timing.h pal_diagnostic.h $(H264CHECK)/h264check.c $(H264CHECK)/h264check.h $(ROOT)/build/arm/libh264ring.a
+		direct_check.h packet_pacing.h lag_watch.h timing_watch.h size_watch.h audio_watch.h vui_timing.h pal_diagnostic.h $(H264CHECK)/h264check.c $(H264CHECK)/h264check.h $(ROOT)/build/arm/libh264ring.a
 
 	$(CC) $(CFLAGS) -o $@ $< $(H264CHECK)/h264check.c $(LIBS)
 
@@ -105,6 +105,10 @@ vui-timing-test:
 size-watch-test:
 	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -O2 -o /tmp/jfplay-size-watch-test test_size_watch.c
 	/tmp/jfplay-size-watch-test
+
+audio-watch-test:
+	$(HOSTCC) -std=c11 -Wall -Wextra -Werror -O2 -o /tmp/jfplay-audio-watch-test test_audio_watch.c
+	/tmp/jfplay-audio-watch-test
 
 .PHONY: pal-diagnostic-test
 pal-diagnostic-test:

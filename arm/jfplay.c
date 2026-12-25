@@ -31,6 +31,7 @@
 
 #include "h264ring.h"
 #include "audio_boost.h"
+#include "audio_watch.h"
 #include "h264_idr.h"
 #include "film_speed.h"
 #include "seek_cache.h"
@@ -182,6 +183,8 @@ struct player {
     struct lag_watch lag;         /* --direct: the keep-up watchdog */
     struct timing_watch timing;
     struct size_watch size;       /* the core dropping pictures as too large */
+    struct audio_watch audio_watch; /* the core's audio counters, for the log */
+    int audio_watch_closed;       /* the summary is written: no more lines */
     int caps_read;                /* --direct: the pre-check took the core's bounds (word 81) */
     unsigned vui_rewrites;        /* access units whose SPS VUI timing was rewritten */
     unsigned lag_reanchor;        /* last DISP_REANCHOR the watchdog saw */
@@ -1447,6 +1450,61 @@ static int64_t queued_contiguous_end(struct player *p, struct packet_queue *q,
     return end90;
 }
 
+static void audio_watch_counts(const struct h264ring_status *st, struct audio_counts *c)
+{
+    c->under = (uint32_t)H264RING_ST(st, AUD_UNDERRUNS);
+    c->late = (uint32_t)H264RING_ST(st, AUD_LATE);
+    c->gap = (uint32_t)H264RING_ST(st, AUD_GAP);
+    c->pic_late = (uint32_t)H264RING_ST(st, DISP_LATE);
+    c->reanchor = (uint32_t)H264RING_ST(st, DISP_REANCHOR);
+    c->played = (uint32_t)H264RING_ST(st, AUD_PLAYED);
+}
+
+/* One status poll of the audio watch (audio_watch.h): a line when the core
+ * ran out of audio, dropped some as late or played silence for a gap, with
+ * what was going on at the time. ahead is the seconds read past the
+ * position, negative when unknown. */
+static void audio_watch_poll(struct player *p, const struct h264ring_status *st,
+                             uint64_t now, double position, double ahead)
+{
+    struct audio_counts c, line;
+    char read_ahead[32] = "unknown";
+    if (!p->adec || p->audio_watch_closed) return;
+    audio_watch_counts(st, &c);
+    if (!audio_watch_sample(&p->audio_watch, now, &c, &line)) return;
+    if (ahead >= 0.0) snprintf(read_ahead, sizeof read_ahead, "%.1f s", ahead);
+    logmsg("audio: ran empty +%u, dropped late +%u samples, silence +%u samples; "
+           "pictures late +%u, re-anchors +%u; at %.1f s, queue %u ms, read ahead %s, "
+           "paused=%d seeking=%d overlay=%d",
+           (unsigned)line.under, (unsigned)line.late, (unsigned)line.gap,
+           (unsigned)line.pic_late, (unsigned)line.reanchor, position,
+           (unsigned)(H264RING_ST(st, AUD_Q_SAMPLES) * 1000u / 48000u), read_ahead,
+           p->paused, p->seek_state == SEEK_IN_PROGRESS,
+           (unsigned)H264RING_ST(st, OVL_STATE) == H264RING_OVL_S_ACCEPTED);
+}
+
+/* The playback's audio totals, once, before the core is stopped: stopping
+ * empties the queue, which the core counts as one more time it ran empty. */
+static void audio_watch_close(struct player *p)
+{
+    struct h264ring_status st;
+    struct audio_counts c;
+    if (!p->opened || !p->adec || p->audio_watch_closed) return;
+    p->audio_watch_closed = 1;
+    if (p->ring && core_owner_ok(p) && !h264ring_status(p->ring, &st)) {
+        audio_watch_counts(&st, &c);
+        audio_watch_take(&p->audio_watch, &c);
+    }
+    if (!p->audio_watch.seen) return;
+    const struct audio_counts *t = &p->audio_watch.total;
+    logmsg("audio summary: %.1f s played; ran empty %u times, dropped late %u samples (%u ms), "
+           "silence %u samples (%u ms); pictures late %u, re-anchors %u; event lines %u%s",
+           t->played / 48000.0, (unsigned)t->under, (unsigned)t->late, (unsigned)(t->late / 48u),
+           (unsigned)t->gap, (unsigned)(t->gap / 48u), (unsigned)t->pic_late, (unsigned)t->reanchor,
+           p->audio_watch.lines,
+           p->audio_watch.lines >= AUDIO_WATCH_MAX_LINES ? " (the most a playback logs)" : "");
+}
+
 static void write_status(struct player *p, int force)
 {
     uint64_t now = mono_ms();
@@ -1590,6 +1648,8 @@ static void write_status(struct player *p, int force)
         if (buffered_start < position) buffered_start = position;
         if (buffered_end < buffered_start) buffered_valid = 0;
     } else buffered_valid = 0;
+    if (have && p->opened)
+        audio_watch_poll(p, &st, now, position, buffered_valid ? buffered_end - position : -1.0);
     double duration = p->fmt && p->fmt->duration != AV_NOPTS_VALUE ?
                       p->cfg.base + (double)p->fmt->duration / AV_TIME_BASE : 0.0;
     AVStream *vs = p->fmt && p->rd.vi >= 0 ? p->fmt->streams[p->rd.vi] : NULL;
@@ -2198,6 +2258,7 @@ static void discard_packets(struct player *p)
 
 static void stop_quickly(struct player *p)
 {
+    audio_watch_close(p);
     if (!core_owner_ok(p)) {
         p->have_stop_position = 1;
         clear_pcm(p);
@@ -2394,6 +2455,7 @@ int main(int argc, char **argv)
         }
     }
 done:
+    audio_watch_close(&p);
     /* END deliberately holds the decoder's last picture. Release it on every
      * worker exit so playback-only refresh/240p/native modes return to menus.
      * Keep an existing stream error visible after resetting the display. */

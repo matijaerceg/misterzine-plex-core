@@ -244,6 +244,21 @@ stopped after 11 s on a local file), and letting video run a second ahead
 left audio 0.7 s behind in the ring, which held for 50 s of an HLS transcode
 until the decoder's run-ahead shrank and the audio queue drained.
 
+Every playback with audio logs what the core's audio counters did
+(`audio_watch.h`), so a report about crackling or dropouts shows whether the
+audio that reached the core played whole. An `audio:` line is written when
+the core's queue ran empty, samples were dropped as late or silence was
+played for a gap, with the movement since the last line, the pictures that
+came late and the display's re-anchors, the position, the queued audio, the
+seconds read ahead, and whether playback was paused, seeking or under the
+overlay: at most one line a second and 40 a playback. An `audio summary:`
+line with the totals closes the playback, taken before the core is stopped
+(stopping empties the queue, which the core counts as running empty). A
+transcode normally drops about 20 ms at its start, the audio that precedes
+the first picture; a summary with nothing else is a clean playback, and a
+fault heard over clean counters lies after the core's audio output. The
+app copies a playback's last twelve audio lines into its own log.
+
 `JFPLAY_DEBUG=1` logs a line every two seconds: the core's STC, the newest
 video and audio PTS written (`nv`, `na`), the local PCM queue depth, records
 written, the core's audio counters (`played`, `late`, `under`, `gap`, `qrec`
