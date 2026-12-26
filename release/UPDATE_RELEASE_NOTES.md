@@ -1,3 +1,11 @@
+# MisterZine Plex Core 1.0.2
+
+- Reports now also record which audio the server sends (codec, sample rate, channels) and how the decoded sound measured: its peak level, clipping, and how often the surround boost’s limiter stepped in. With the timing lines from 1.0.1, one report shows whether crackling is in the sound that arrives or comes after it.
+
+Reuses the previous release’s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. Update through **Options > Updates**; a new install uses `MisterZine-Plex-Install-Public.sh`.
+
+The new report lines were checked on MiSTer Pi with a test build of the playback worker.
+
 # MisterZine Plex Core 1.0.1
 
 - A text subtitle the app cannot fetch or read is now handed to the server to burn into the video, instead of showing nothing. If the server cannot do that either, the video plays without it and the playback screen says so for a few seconds.
