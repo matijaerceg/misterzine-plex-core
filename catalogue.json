@@ -44,20 +44,20 @@
       }
     },
     "public": {
-      "id": "public-1.0.1",
-      "version": "1.0.1",
+      "id": "public-1.0.2",
+      "version": "1.0.2",
       "channel": "public",
-      "notes": "# MisterZine Plex Core 1.0.1\n\n- A text subtitle the app cannot fetch or read is now handed to the server to burn into the video, instead of showing nothing. If the server cannot do that either, the video plays without it and the playback screen says so for a few seconds.\n- Reports now record how the audio played: whether it ran empty, came late or had gaps, and when. One report is then enough to tell where crackling or dropouts come from.\n\nReuses the previous release\u2019s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. Update through **Options > Updates**; a new install uses `MisterZine-Plex-Install-Public.sh`.\n\nVerified on MiSTer Pi with an in-app update from 1.0.0, ordinary playback and the audio lines in a report.\n",
-      "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.1/MisterZine-Plex-Core-public-1.0.1.zip",
+      "notes": "# MisterZine Plex Core 1.0.2\n\n- Reports now also record which audio the server sends (codec, sample rate, channels) and how the decoded sound measured: its peak level, clipping, and how often the surround boost\u2019s limiter stepped in. With the timing lines from 1.0.1, one report shows whether crackling is in the sound that arrives or comes after it.\n\nReuses the previous release\u2019s qualified FPGA core with an updated app and playback worker. Settings, calibration and saved supporter access are preserved. Update through **Options > Updates**; a new install uses `MisterZine-Plex-Install-Public.sh`.\n\nThe new report lines were checked on MiSTer Pi with a test build of the playback worker.\n",
+      "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.2/MisterZine-Plex-Core-public-1.0.2.zip",
       "db_url": "https://raw.githubusercontent.com/matijaerceg/misterzine-plex-core/distribution/public.json.zip",
-      "size": 14508072,
-      "sha256": "f8750532c39b1f5f09bbf667d328aac9b2c619f37209f182a2921b34b2d5625b",
+      "size": 14509987,
+      "sha256": "bd8560188a0e02c63401d5c7d0d6bbaed0965e448118a5aa104143ec8a2cf0d6",
       "access": null,
       "source": {
-        "filename": "MisterZine-Plex-Core-Source-public-1.0.1.zip",
-        "size": 140262037,
-        "sha256": "d8d7e1f4eb1d7da3903c48e3fa1297e9bf649e1493cee9a2c4f36307dcbcc558",
-        "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.1/MisterZine-Plex-Core-Source-public-1.0.1.zip"
+        "filename": "MisterZine-Plex-Core-Source-public-1.0.2.zip",
+        "size": 140267169,
+        "sha256": "405389d3d94466eb59d0d74d33e3ae27082ce07f6b451b42d26431fceb818237",
+        "url": "https://github.com/matijaerceg/misterzine-plex-core/releases/download/v1.0.2/MisterZine-Plex-Core-Source-public-1.0.2.zip"
       }
     }
   },
