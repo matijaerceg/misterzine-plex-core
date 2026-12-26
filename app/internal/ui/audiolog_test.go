@@ -28,13 +28,17 @@ func TestAudioLogLinesCopiesTheWorkersAudioLines(t *testing.T) {
 	f := audioLogFile(t, strings.Join([]string{
 		"app: playback request: offset=0 s cap=4000 kbit/s force_transcode=false small_transcode=false",
 		"[2026-12-24 14:23:03.363] jfplay: opening media URL (hidden)",
+		"[2026-12-24 14:23:04.901] jfplay: audio in: aac (LC), 48000 Hz, 2 channels (stereo), fltp; sent to the core as 48000 Hz stereo, surround boost off",
 		"[2026-12-24 14:23:05.022] jfplay: audio: ran empty +0, dropped late +1013 samples, silence +0 samples; pictures late +0, re-anchors +1; at 0.0 s, queue 178 ms, read ahead 2.1 s, paused=0 seeking=0 overlay=1",
 		"[2026-12-24 14:23:06.025] jfplay: PAL-DIAG-1 core profile=0 match=0 raster=720x480",
+		"[2026-12-24 14:24:33.099] jfplay: audio signal: aac (LC), 48000 Hz, 2 channels (stereo), fltp; 90.1 s decoded; peak -11.4 dBFS, to the core -11.4 dBFS; at full scale 0 samples, boost limiter shaped 0, steps of half the range 0 (largest 3%); decoder notes 0; format changes 0, timestamp jumps 0 (largest offset absorbed 0 ms)",
 		"[2026-12-24 14:24:33.100] jfplay: audio summary: 88.3 s played; ran empty 0 times, dropped late 1013 samples (21 ms), silence 0 samples (0 ms); pictures late 0, re-anchors 1; event lines 1",
 		"",
 	}, "\n"))
 	want := []string{
+		"audio in: aac (LC), 48000 Hz, 2 channels (stereo), fltp; sent to the core as 48000 Hz stereo, surround boost off",
 		"audio: ran empty +0, dropped late +1013 samples, silence +0 samples; pictures late +0, re-anchors +1; at 0.0 s, queue 178 ms, read ahead 2.1 s, paused=0 seeking=0 overlay=1",
+		"audio signal: aac (LC), 48000 Hz, 2 channels (stereo), fltp; 90.1 s decoded; peak -11.4 dBFS, to the core -11.4 dBFS; at full scale 0 samples, boost limiter shaped 0, steps of half the range 0 (largest 3%); decoder notes 0; format changes 0, timestamp jumps 0 (largest offset absorbed 0 ms)",
 		"audio summary: 88.3 s played; ran empty 0 times, dropped late 1013 samples (21 ms), silence 0 samples (0 ms); pictures late 0, re-anchors 1; event lines 1",
 	}
 	if got := audioLogLines(f, audioLogMax); !reflect.DeepEqual(got, want) {

@@ -32,6 +32,7 @@
 #include "h264ring.h"
 #include "audio_boost.h"
 #include "audio_watch.h"
+#include "audio_signal.h"
 #include "h264_idr.h"
 #include "film_speed.h"
 #include "seek_cache.h"
@@ -60,6 +61,7 @@
 #define PTS_MARGIN 90000
 #define PTS_CONTIG_TOLERANCE 90
 #define AUDIO_RESYNC_TOLERANCE 9000 /* 0.1 s: a decoded frame's timestamp this near the sample clock follows it */
+#define AUDIO_IN_MAX_LINES 6u /* "audio in:" lines a playback: a format that keeps changing cannot fill the log */
 /* The no-picture watch: the core decodes but its display never picks a
  * picture. Samples start four seconds after the first access unit, so a slow
  * start is not mistaken for it, and eight in a row (two seconds of status
@@ -185,6 +187,11 @@ struct player {
     struct size_watch size;       /* the core dropping pictures as too large */
     struct audio_watch audio_watch; /* the core's audio counters, for the log */
     int audio_watch_closed;       /* the summary is written: no more lines */
+    struct audio_signal audio_signal; /* the decoded sound, for the log (audio_signal.h) */
+    char audio_in_desc[192];      /* the audio format that arrived, as last logged */
+    unsigned audio_in_lines, audio_format_changes;
+    unsigned audio_ts_jumps;      /* decoded frames whose timestamp moved the sample clock */
+    int64_t audio_ts_fold90;      /* the largest timestamp offset the sample clock absorbed */
     int caps_read;                /* --direct: the pre-check took the core's bounds (word 81) */
     unsigned vui_rewrites;        /* access units whose SPS VUI timing was rewritten */
     unsigned lag_reanchor;        /* last DISP_REANCHOR the watchdog saw */
@@ -219,6 +226,33 @@ static void logmsg(const char *fmt, ...)
     fprintf(stderr, "[%s.%03ld] jfplay: ", stamp, ts.tv_nsec / 1000000);
     va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
     fputc('\n', stderr);
+}
+
+/* What the audio decoder said while it worked: FFmpeg reports a frame it had
+ * to repair or guess at as a warning or an error on its log, which goes to
+ * the playback log as before. The count and the first message also go in the
+ * closing "audio signal:" line, which a report carries. */
+static _Atomic(const void *) audio_log_ctx;
+static atomic_uint audio_decoder_notes;
+static atomic_flag audio_decoder_note_taken = ATOMIC_FLAG_INIT;
+static atomic_int audio_decoder_note_ready;
+static char audio_decoder_note[96];
+
+static void av_log_note(void *ptr, int level, const char *fmt, va_list vl)
+{
+    if (ptr && level <= AV_LOG_WARNING && ptr == atomic_load(&audio_log_ctx)) {
+        atomic_fetch_add(&audio_decoder_notes, 1);
+        if (!atomic_flag_test_and_set(&audio_decoder_note_taken)) {
+            va_list copy;
+            va_copy(copy, vl);
+            vsnprintf(audio_decoder_note, sizeof audio_decoder_note, fmt, copy);
+            va_end(copy);
+            for (char *c = audio_decoder_note; *c; ++c)
+                if (*c == '\n' || *c == '\r' || *c == 0x22) *c = ' '; /* 0x22: a double quote */
+            atomic_store(&audio_decoder_note_ready, 1);
+        }
+    }
+    av_log_default_callback(ptr, level, fmt, vl);
 }
 
 /* MiSTer keeps /tmp/CORENAME updated when the user changes cores.  The
@@ -886,6 +920,7 @@ static int append_pcm(struct player *p, const uint8_t *data, size_t frames,
 {
     struct pcm_chunk *c;
     int16_t *samples;
+    int boosted;
     if (!frames) return 0;
     if (frames > PCM_MAX_FRAMES - p->pcm.frames) return AVERROR(ENOBUFS);
     c = calloc(1, sizeof *c);
@@ -895,7 +930,10 @@ static int append_pcm(struct player *p, const uint8_t *data, size_t frames,
     memcpy(c->data, data, frames * 4u); c->frames = frames; c->pts90 = pts;
     /* Boost only a multichannel source (or a known multichannel source that
      * the server has already downmixed), then limit peaks before core output. */
-    if ((p->audio_channels_in > 2 || p->cfg.surround_source) && p->cfg.audio_boost > 100) {
+    boosted = (p->audio_channels_in > 2 || p->cfg.surround_source) && p->cfg.audio_boost > 100;
+    audio_signal_take(&p->audio_signal, (const int16_t *)c->data, frames,
+                      boosted ? p->cfg.audio_boost : 100);
+    if (boosted) {
         samples = (int16_t *)c->data;
         for (size_t i = 0; i < frames * 2u; ++i)
             samples[i] = audio_boost_sample(samples[i], p->cfg.audio_boost);
@@ -922,6 +960,33 @@ static int64_t pcm_tail_pts90(const struct player *p)
     return c->pts90 + (int64_t)c->frames * 90000 / 48000;
 }
 
+/* The audio format that arrived, in the log when it is first known and when
+ * it changes: codec and profile, sample rate, channels, sample format and bit
+ * rate as the decoder gives them, and what the core is sent. A seek sets the
+ * converter up again; the same format is not logged twice. */
+static void audio_in_log(struct player *p, const AVFrame *f, int output_rate)
+{
+    char layout[64] = "unknown", rate[48] = "", boost[32] = "off", desc[sizeof p->audio_in_desc];
+    const char *codec = p->adec->codec ? p->adec->codec->name : "unknown";
+    const char *profile = avcodec_profile_name(p->adec->codec_id, p->adec->profile);
+    const char *fmt = av_get_sample_fmt_name((enum AVSampleFormat)f->format);
+    int boosted = (p->audio_channels_in > 2 || p->cfg.surround_source) && p->cfg.audio_boost > 100;
+    av_channel_layout_describe(&f->ch_layout, layout, sizeof layout);
+    if (p->adec->bit_rate > 0)
+        snprintf(rate, sizeof rate, ", %lld kbit/s", (long long)(p->adec->bit_rate / 1000));
+    snprintf(desc, sizeof desc, "%s%s%s%s, %d Hz, %d channels (%s), %s%s",
+             codec, profile ? " (" : "", profile ? profile : "", profile ? ")" : "",
+             f->sample_rate, f->ch_layout.nb_channels, layout, fmt ? fmt : "unknown", rate);
+    if (!strcmp(desc, p->audio_in_desc)) return;
+    if (p->audio_in_desc[0]) p->audio_format_changes++;
+    memcpy(p->audio_in_desc, desc, sizeof desc);
+    if (p->audio_in_lines >= AUDIO_IN_MAX_LINES) return;
+    p->audio_in_lines++;
+    if (boosted) snprintf(boost, sizeof boost, "on at %d%%", p->cfg.audio_boost);
+    logmsg("audio in: %s; sent to the core as %d Hz stereo, surround boost %s",
+           desc, output_rate, boost);
+}
+
 static int ensure_swr(struct player *p, const AVFrame *f)
 {
     AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
@@ -936,6 +1001,7 @@ static int ensure_swr(struct player *p, const AVFrame *f)
     if ((rc = av_channel_layout_copy(&p->swr_in, &f->ch_layout)) < 0) return rc;
     p->swr_fmt = f->format; p->swr_rate = f->sample_rate;
     if (!p->audio_channels_in) p->audio_channels_in = f->ch_layout.nb_channels;
+    audio_in_log(p, f, output_rate);
     return 0;
 }
 
@@ -967,9 +1033,15 @@ static int receive_audio(struct player *p)
          * a timestamp step would split a record, pad it with silence and
          * land the next one late at the core -- a click, many a second.
          * A real jump (a seek, a gap) still resyncs the clock. */
-        if (pts != AV_NOPTS_VALUE && p->audio_next90 != AV_NOPTS_VALUE &&
-            llabs(pts - p->audio_next90) <= AUDIO_RESYNC_TOLERANCE)
-            pts = p->audio_next90;
+        if (pts != AV_NOPTS_VALUE && p->audio_next90 != AV_NOPTS_VALUE) {
+            int64_t off = llabs(pts - p->audio_next90);
+            if (off <= AUDIO_RESYNC_TOLERANCE) {
+                if (off > p->audio_ts_fold90) p->audio_ts_fold90 = off;
+                pts = p->audio_next90;
+            } else {
+                p->audio_ts_jumps++;
+            }
+        }
         out_cap = (int)av_rescale_rnd(swr_get_delay(p->swr, f->sample_rate) + f->nb_samples,
                                       film_speed_audio_rate(p->film_speed, 48000),
                                       f->sample_rate, AV_ROUND_UP);
@@ -1483,6 +1555,36 @@ static void audio_watch_poll(struct player *p, const struct h264ring_status *st,
            (unsigned)H264RING_ST(st, OVL_STATE) == H264RING_OVL_S_ACCEPTED);
 }
 
+static void audio_level(char *out, size_t size, uint32_t peak)
+{
+    if (peak) snprintf(out, size, "%.1f dBFS", 20.0 * log10((double)peak / 32768.0));
+    else snprintf(out, size, "silent");
+}
+
+/* The decoded sound of the playback (audio_signal.h), once, with the format
+ * that arrived: the audio summary below says whether it played on time, this
+ * says what it was. */
+static void audio_signal_close(struct player *p)
+{
+    const struct audio_signal *s = &p->audio_signal;
+    char in[24], out[24], note[128] = "";
+    unsigned notes = atomic_load(&audio_decoder_notes);
+    if (!s->frames) return;
+    audio_level(in, sizeof in, s->peak);
+    audio_level(out, sizeof out, s->peak_out);
+    if (notes && atomic_load(&audio_decoder_note_ready))
+        snprintf(note, sizeof note, " (first: \"%s\")", audio_decoder_note);
+    logmsg("audio signal: %s; %.1f s decoded; peak %s, to the core %s; at full scale %llu samples, "
+           "boost limiter shaped %llu, steps of half the range %llu (largest %u%%); "
+           "decoder notes %u%s; format changes %u, "
+           "timestamp jumps %u (largest offset absorbed %u ms)",
+           p->audio_in_desc[0] ? p->audio_in_desc : "format unknown", (double)s->frames / 48000.0,
+           in, out, (unsigned long long)s->full_scale, (unsigned long long)s->limited,
+           (unsigned long long)s->steps, (unsigned)((uint64_t)s->max_step * 100u / 65535u),
+           notes, note, p->audio_format_changes, p->audio_ts_jumps,
+           (unsigned)(p->audio_ts_fold90 / 90));
+}
+
 /* The playback's audio totals, once, before the core is stopped: stopping
  * empties the queue, which the core counts as one more time it ran empty. */
 static void audio_watch_close(struct player *p)
@@ -1491,6 +1593,7 @@ static void audio_watch_close(struct player *p)
     struct audio_counts c;
     if (!p->opened || !p->adec || p->audio_watch_closed) return;
     p->audio_watch_closed = 1;
+    audio_signal_close(p);
     if (p->ring && core_owner_ok(p) && !h264ring_status(p->ring, &st)) {
         audio_watch_counts(&st, &c);
         audio_watch_take(&p->audio_watch, &c);
@@ -1824,6 +1927,7 @@ static int open_media(struct player *p)
         p->adec = avcodec_alloc_context3(codec);
         if (!p->adec || (rc = avcodec_parameters_to_context(p->adec, ap)) < 0 ||
             (rc = avcodec_open2(p->adec, codec, NULL)) < 0) return rc < 0 ? rc : AVERROR(ENOMEM);
+        atomic_store(&audio_log_ctx, p->adec);
     }
     p->rd.fmt = p->fmt;
     return 0;
@@ -1920,6 +2024,7 @@ static int service_seek(struct player *p)
 
         av_packet_free(&p->held_video);
         clear_pcm(p);
+        audio_signal_break(&p->audio_signal);
         if (p->adec) avcodec_flush_buffers(p->adec);
         av_bsf_flush(p->bsf);
         swr_free(&p->swr);
@@ -2299,6 +2404,7 @@ static void cleanup(struct player *p, int reader_started)
     discard_packets(p);
     av_packet_free(&p->held_video); clear_pcm(p);
     swr_free(&p->swr); av_channel_layout_uninit(&p->swr_in);
+    atomic_store(&audio_log_ctx, NULL);
     avcodec_free_context(&p->adec); av_bsf_free(&p->bsf); avformat_close_input(&p->fmt);
     if (p->fifo_fd >= 0) close(p->fifo_fd);
     if (p->ring) {
@@ -2330,6 +2436,7 @@ int main(int argc, char **argv)
     atomic_init(&p.rd.playhead90, INT64_MIN);
     p.state = STATE_OPENING;
     av_log_set_level(AV_LOG_WARNING);
+    av_log_set_callback(av_log_note);
     if (parse_args(argc, argv, &p.cfg)) { usage(); return EX_ARGS; }
     if (getenv("JFPLAY_LOG_URLS") && !strcmp(getenv("JFPLAY_LOG_URLS"), "1")) logmsg("opening %s", p.cfg.url);
     else logmsg("opening media URL (hidden)");

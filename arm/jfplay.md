@@ -257,8 +257,24 @@ line with the totals closes the playback, taken before the core is stopped
 playback that plays to its end counts one, as the audio finishes. A
 transcode normally drops about 20 ms at its start, the audio that precedes
 the first picture; a summary with nothing else is a clean playback, and a
-fault heard over clean counters lies after the core's audio output. The
-app copies a playback's last twelve audio lines into its own log.
+fault heard over clean counters is not one of timing. The app copies a
+playback's last twelve audio lines into its own log.
+
+The counters say when the audio played, not what it was, so the same log
+also carries what arrived and what was decoded from it (`audio_signal.h`).
+An `audio in:` line is written when the format is first known and whenever
+it changes: the codec and profile, sample rate, channels, sample format and
+bit rate as the decoder reports them, the rate the core is sent, and whether
+the surround boost applies. An `audio signal:` line before the summary
+repeats that format and gives the decoded sound's numbers: the seconds
+decoded, the peak level as decoded and as handed to the core after the
+boost, the samples at the 16-bit limits (clipped before they got here), the
+samples the boost's limiter reshaped, the sample-to-sample steps of half the
+range or more (ordinary sound makes none) with the largest step seen, the
+warnings and errors the decoder logged with the first one quoted, the times
+the format changed, and the decoded frames whose timestamp moved the sample
+clock with the largest offset it absorbed. They are measures to set beside a
+clean playback's, not a verdict: sound can be wrong in ways they do not see.
 
 `JFPLAY_DEBUG=1` logs a line every two seconds: the core's STC, the newest
 video and audio PTS written (`nv`, `na`), the local PCM queue depth, records

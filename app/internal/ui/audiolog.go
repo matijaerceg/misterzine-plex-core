@@ -8,7 +8,9 @@ import (
 
 // The worker writes what the core's audio counters did into the playback
 // log (arm/audio_watch.h): a line when the audio ran empty, was dropped as
-// late or had a gap, and a summary when the playback ends. That log is
+// late or had a gap, and a summary when the playback ends. Beside them it
+// writes the audio format that arrived and the decoded sound's levels
+// (arm/audio_signal.h), in lines that carry the same mark. That log is
 // started again by the next playback, so the lines are copied into the app's
 // own log, where a report shows them for every playback it still holds.
 const (

@@ -4,10 +4,13 @@
 
 #include <stdint.h>
 
+/* Where the soft ceiling starts: louder samples are bent towards full scale. */
+#define AUDIO_BOOST_KNEE 26213
+
 /* Apply the configured surround gain with a soft ceiling before S16 output. */
 static inline int16_t audio_boost_sample(int16_t sample, int percent)
 {
-    const double knee = 26213.0;
+    const double knee = (double)AUDIO_BOOST_KNEE;
     const double span = 32767.0 - knee;
     double x = (double)sample * (double)percent / 100.0;
     double mag = x < 0.0 ? -x : x;
